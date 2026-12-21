@@ -1,3 +1,4 @@
+import pandas as pd
 import streamlit as st
 from copilot.pipeline_copilot import ask_pipeline_copilot
 
@@ -34,11 +35,20 @@ if st.button("Ask Copilot", type="primary"):
             st.subheader("Answer")
             st.markdown(result["answer"])
 
+            rows = result["rows"]
+            if rows:
+                df = pd.DataFrame(rows)
+                numeric_cols = df.select_dtypes(include="number").columns.tolist()
+                label_cols = [c for c in df.columns if c not in numeric_cols]
+                if numeric_cols and label_cols and len(df) > 1:
+                    st.subheader("Chart")
+                    st.bar_chart(df.set_index(label_cols[0])[numeric_cols[0]])
+
             with st.expander("Executed SQL"):
                 st.code(result["sql"], language="sql")
 
             with st.expander("Raw SQL Rows"):
-                st.dataframe(result["rows"], use_container_width=True)
+                st.dataframe(rows, width="stretch")
         except ValueError as exc:
             st.error(f"Blocked by SQL guardrail: {exc}")
         except Exception as exc:
