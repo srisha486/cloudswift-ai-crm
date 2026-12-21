@@ -2,8 +2,9 @@
 .env
 .env.*
 
-# Local dataset files
+# Local dataset files & backups
 data/
+data/cloudswift_backup/
 
 # Python cache & virtual environments
 __pycache__/
@@ -11,11 +12,21 @@ __pycache__/
 .venv/
 venv/
 
-# Pipeline Copilot demo DB & agent folders
+# Databases & Pipeline Copilot
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
 copilot/demo_pipeline.db
+
+# Backups, temp files & agent/editor folders
+*.bak
+*_backup.py
+*.tmp
+.vscode/
 .agents/
 .claude/
 
-# OS / editor clutter
+# OS clutter
 .DS_Store
 Thumbs.db
