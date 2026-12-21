@@ -1,6 +1,21 @@
+# Secrets & environment variables
 .env
-venv/
+.env.*
+
+# Local dataset files
+data/
+
+# Python cache & virtual environments
 __pycache__/
-*.pyc
-copilot/demo_pipeline.db.agents/
+*.py[cod]
+.venv/
+venv/
+
+# Pipeline Copilot demo DB & agent folders
+copilot/demo_pipeline.db
+.agents/
 .claude/
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
