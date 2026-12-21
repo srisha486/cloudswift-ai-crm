@@ -11,6 +11,11 @@ __pycache__/
 .venv/
 venv/
 
+# Pipeline Copilot demo DB & agent folders
+copilot/demo_pipeline.db
+.agents/
+.claude/
+
 # OS / editor clutter
 .DS_Store
 Thumbs.db
