@@ -1,13 +1,32 @@
+# Secrets & environment variables
 .env
-.venv/
+.env.*
+
+# Local dataset files & backups
+data/
+data/cloudswift_backup/
+
+# Python cache & virtual environments
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
+
+# Databases & Pipeline Copilot
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
-.vscode/
+copilot/demo_pipeline.db
+
+# Backups, temp files & agent/editor folders
 *.bak
 *_backup.py
 *.tmp
-*.db-*
-data/cloudswift_backup/
+.vscode/
+.agents/
+.claude/
+
+# OS clutter
+.DS_Store
+Thumbs.db
