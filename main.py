@@ -42,6 +42,14 @@ def deal_option(db, cid, deals, manual=False):
     if len(options) != 1:
         return {"review_reason": "No single eligible deal. Check the deal separately."}
     did, title = options[0]
+    if (not manual and len(deals) == 1 and title
+            and clean(deals[0]["description"])
+            and clean(deals[0]["description"]) != clean(title)
+            and not deals[0]["budget_phrase"] and not deals[0]["deadline_phrase"]):
+        return {
+            "review_reason": "Confirm whether this is the existing deal.",
+            "deal_to_review": {"deal_id": did, "title": title},
+        }
     if deals and (len(deals) != 1 or not title or
                   clean(deals[0]["description"]) != clean(title) or
                   deals[0]["budget_phrase"] or deals[0]["deadline_phrase"]):
@@ -81,6 +89,27 @@ def match(db, row, data):
         result["allow_separate"] = separate_allowed(db, row, data["contact"])
     return result
 
+
+def classify_demo_activity(data):
+    import re
+
+    if len(data["deals"]) != 1:
+        return
+    deal = data["deals"][0]
+    quotes = [q for q in [deal["description"], *deal["requirements"]] if q]
+    demo = r"(?:a |the )?(?:product )?demo(?:nstration)?[.]?"
+    if not quotes or not all(re.fullmatch(demo, q.strip(), re.I) for q in quotes):
+        return
+    if any(deal.get(k) for k in ("budget_phrase", "deadline_phrase", "objections", "competitors")):
+        return
+    if not any(re.search(r"\bdemo(?:nstration)?\b", t["source_text"], re.I) for t in data["tasks"]):
+        return
+
+    data["activities"] = list(dict.fromkeys(quotes))
+    data["deals"] = []
+    for task in data["tasks"]:
+        task["deal_number"] = None
+
 def preview(row):
     with closing(get_connection()) as db:
         old = db.execute("SELECT conversation_id,client_id FROM conversations WHERE fingerprint=?",
@@ -89,6 +118,7 @@ def preview(row):
             return {"action": "SKIP_DUPLICATE_INTERACTION",
                     "original_conversation_id": old[0], "client_id": old[1]}
         data = extract(row)
+        classify_demo_activity(data)
         task_dates(row, data["tasks"])
         data["matching"] = match(db, row, data)
         return data
@@ -141,7 +171,7 @@ def resolve(matching, decision):
     reason = json.dumps({"action": action, "candidate_ids": matching["candidate_ids"]})
     return cid, deal, reviewer, reason
 
-def save_reviewed(row, data, decision=None):
+def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None):
     contact, matching = data["contact"], data["matching"]
     conv = row.conversation_id
     if conv != data["conversation_id"]:
@@ -151,7 +181,17 @@ def save_reviewed(row, data, decision=None):
         current = match(db, row, data)
         if current != matching:
             return f"{current['action']}. Matching changed. Nothing saved. Run the preview again."
-        cid, existing, reviewer, reason = resolve(current, decision)
+        if deal_id is None:
+            cid, existing, reviewer, reason = resolve(current, decision)
+        else:
+            option = current.get("deal_to_review")
+            reviewer = (deal_reviewer or "").strip()
+            if (current["action"] != "AUTO_LINK" or decision is not None or not option
+                    or deal_id != option["deal_id"] or not reviewer):
+                raise ValueError("Invalid deal confirmation. Nothing saved.")
+            cid = current["client_id"]
+            existing = option
+            reason = json.dumps({"action": "CONFIRM_EXISTING_DEAL", "deal_id": deal_id})
         reviewed = datetime.now(timezone.utc).isoformat() if reviewer else None
         client_only = cid is not None and not existing
         if cid is None:
@@ -181,6 +221,8 @@ def save_reviewed(row, data, decision=None):
         if existing:
             db.execute("INSERT INTO conversation_deals(conversation_id,deal_id,client_id) VALUES(?,?,?)",
                        (conv, existing["deal_id"], cid))
+        for quote in data.get("activities", []):
+            evidence("activity", quote, quote, existing["deal_id"] if existing else None)
         for d in data["deals"]:
             budget = d["budget_inr"]
             if existing:
