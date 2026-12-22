@@ -1,0 +1,215 @@
+{
+  "clients": [
+    {
+      "client_id": "CL-001",
+      "full_name": "Aarav Mehta",
+      "first_name": "Aarav",
+      "last_name": "Mehta",
+      "job_title": "Head of Sales",
+      "company_name": "Brightwave Logistics",
+      "industry": "Logistics",
+      "city": "Mumbai",
+      "phone_numbers": [
+        {
+          "value": "+910000010001",
+          "type": "mobile",
+          "shared": false,
+          "shared_with": []
+        }
+      ],
+      "previous_phone_numbers": [],
+      "email_addresses": [
+        {
+          "value": "aarav.mehta@brightwavelogistics.example",
+          "type": "work",
+          "shared_with": []
+        }
+      ],
+      "known_name_variants": [],
+      "assigned_salesperson_id": "SP-01",
+      "identity_flags": [
+        "MULTIPLE_DEALS"
+      ]
+    },
+    {
+      "client_id": "CL-002",
+      "full_name": "Priya Nair",
+      "first_name": "Priya",
+      "last_name": "Nair",
+      "job_title": "Operations Manager",
+      "company_name": "Malabar Cashew Exports",
+      "industry": "Food & Beverage",
+      "city": "Kochi",
+      "phone_numbers": [
+        {
+          "value": "+910000010002",
+          "type": "mobile",
+          "shared": false,
+          "shared_with": []
+        }
+      ],
+      "previous_phone_numbers": [],
+      "email_addresses": [
+        {
+          "value": "priya.nair@malabarcashewexports.example",
+          "type": "work",
+          "shared_with": []
+        }
+      ],
+      "known_name_variants": [],
+      "assigned_salesperson_id": "SP-02",
+      "identity_flags": [
+        "SIMILAR_NAME"
+      ]
+    },
+    {
+      "client_id": "CL-007",
+      "full_name": "Rahul Sharma",
+      "first_name": "Rahul",
+      "last_name": "Sharma",
+      "job_title": "General Manager",
+      "company_name": "Orchid Diagnostics",
+      "industry": "Healthcare",
+      "city": "Pune",
+      "phone_numbers": [
+        {
+          "value": "+910000010007",
+          "type": "mobile",
+          "shared": false,
+          "shared_with": []
+        }
+      ],
+      "previous_phone_numbers": [],
+      "email_addresses": [
+        {
+          "value": "rahul.sharma@orchiddiagnostics.example",
+          "type": "work",
+          "shared_with": []
+        }
+      ],
+      "known_name_variants": [],
+      "assigned_salesperson_id": "SP-01",
+      "identity_flags": [
+        "SAME_NAME_AS_OTHER_CLIENT",
+        "EMAIL_CASE_VARIANT"
+      ]
+    },
+    {
+      "client_id": "CL-031",
+      "full_name": "Rahul Sharma",
+      "first_name": "Rahul",
+      "last_name": "Sharma",
+      "job_title": "Procurement Head",
+      "company_name": "Zenith Auto Components",
+      "industry": "Automotive",
+      "city": "Chennai",
+      "phone_numbers": [
+        {
+          "value": "+910000010031",
+          "type": "mobile",
+          "shared": false,
+          "shared_with": []
+        }
+      ],
+      "previous_phone_numbers": [],
+      "email_addresses": [
+        {
+          "value": "rahul.sharma@zenithautocomponents.example",
+          "type": "work",
+          "shared_with": []
+        }
+      ],
+      "known_name_variants": [],
+      "assigned_salesperson_id": "SP-01",
+      "identity_flags": [
+        "SAME_NAME_AS_OTHER_CLIENT"
+      ]
+    }
+  ],
+  "conversations": [
+    {
+      "conversation_id": "CONV-004",
+      "channel": "WhatsApp",
+      "conversation_datetime": "2026-11-02T15:07:00+05:30",
+      "text": "WhatsApp chat | Customer number: +91 00000 10031\n[02/11/2026, 15:07] Neha Kapoor: Hi Rahul, this is Neha Kapoor from CloudSwift. Happy to help with your CRM questions.\n[02/11/2026, 15:16] Rahul Sharma: Hi Neha, Rahul Sharma here from Zenith Auto Components.\n[02/11/2026, 15:23] Rahul Sharma: I am looking for a CRM for Zenith Auto Components. The key requirement is a pipeline dashboard for weekly reviews.\n[02/11/2026, 15:31] Rahul Sharma: Roughly ₹10,00,000 is what we had in mind; nothing is fixed yet.\n[02/11/2026, 15:35] Rahul Sharma: We need this live by 28 March 2027.\n[02/11/2026, 15:44] Neha Kapoor: Let me send the revised proposal by 6 November 2026.\n[02/11/2026, 15:49] Rahul Sharma: I will discuss internally and see.",
+      "client_id": "CL-031"
+    },
+    {
+      "conversation_id": "CONV-023",
+      "channel": "Email",
+      "conversation_datetime": "2026-11-15T16:18:00+05:30",
+      "text": "From: Rahul Sharma <rahul.sharma@zenithautocomponents.example>\nTo: Neha Kapoor <neha.kapoor@cloudswift.example>\nDate: Sun, 15 Nov 2026 16:18 +0530\nSubject: Re: CloudSwift CRM proposal\n\nHi Neha,\n\nOne concern from our side is the annual support charges. We can close at Rs. 9 lakhs after the discount you offered.\n\nWe are happy with how the proposal looks.\n\nRegards\nRahul Sharma\nProcurement Head, Zenith Auto Components\nMobile: 00000-10031\n\n----- Reply from Neha Kapoor, 15 Nov 2026 17:18 -----\nHi Rahul,\n\nLet me share the product demo link by 18 November 2026.\n\nRegards,\nNeha Kapoor\nCloudSwift",
+      "client_id": "CL-031"
+    },
+    {
+      "conversation_id": "CONV-024",
+      "channel": "WhatsApp",
+      "conversation_datetime": "2026-11-16T15:29:00+05:30",
+      "text": "WhatsApp chat | Customer number: +91 00000 10001\n[16/11/2026, 15:29] Neha Kapoor: Hi Aarav, this is Neha Kapoor from CloudSwift. Following up on our last conversation.\n[16/11/2026, 15:37] Aarav Mehta: Hi Neha, Aarav Mehta here.\n[16/11/2026, 15:38] Aarav Mehta: I am looking for a CRM for Brightwave Logistics. The key requirement is import of about 8,000 contacts from Excel.\n[16/11/2026, 15:42] Aarav Mehta: We are thinking of around Rs. 10 lakhs, but it is not final.\n[16/11/2026, 15:47] Aarav Mehta: Our deadline is 13 April 2027, so timing is tight.\n[16/11/2026, 15:53] Neha Kapoor: Let me send the revised proposal by 19 November 2026.\n[16/11/2026, 16:00] Aarav Mehta: We are still evaluating and nothing is decided yet.",
+      "client_id": "CL-001"
+    },
+    {
+      "conversation_id": "CONV-050",
+      "channel": "Email",
+      "conversation_datetime": "2026-11-24T18:35:00+05:30",
+      "text": "From: Priya Nair <priya.nair@malabarcashewexports.example>\nTo: Vikram Joshi <vikram.joshi@cloudswift.example>\nDate: Tue, 24 Nov 2026 18:35 +0530\nSubject: CloudSwift CRM - requirement discussion\n\nHi Vikram,\n\nWe want to roll out a CRM for our dealer network. Mainly we need a pipeline dashboard for weekly reviews. The budget is fixed at 30 lakh, already approved.\n\nOur deadline is 27 January 2027, so timing is tight. We are happy with how the proposal looks.\n\nRegards\nPriya Nair\nOperations Manager, Malabar Cashew Exports\nMobile: 00000-10002\n\n----- Reply from Vikram Joshi, 24 Nov 2026 20:35 -----\nHi Priya,\n\nI'll share the product demo link by 28 November 2026.\n\nRegards,\nVikram Joshi\nCloudSwift",
+      "client_id": "CL-002"
+    },
+    {
+      "conversation_id": "CONV-051",
+      "channel": "Call Notes",
+      "conversation_datetime": "2026-11-25T10:18:00+05:30",
+      "text": "CALL NOTES\nDate: 25 Nov 2026, 10:18 IST | Duration: 14 min | Salesperson: Neha Kapoor\nContact: Rahul Sharma, Procurement Head, Zenith Auto Components\nPhone: 0000010031\nEmail: rahul.sharma@zenithautocomponents.example\nNotes:\n- Client confirmed go-ahead at Rs. 9 lakhs; agreement to be shared.\n- Client was enthusiastic about the demo and proposal.\n- Follow-up: share the kickoff schedule tomorrow.",
+      "client_id": "CL-031"
+    },
+    {
+      "conversation_id": "CONV-061",
+      "channel": "Email",
+      "conversation_datetime": "2026-11-26T17:48:00+05:30",
+      "text": "From: Aarav Mehta <aarav.mehta@brightwavelogistics.example>\nTo: Neha Kapoor <neha.kapoor@cloudswift.example>\nDate: Thu, 26 Nov 2026 17:48 +0530\nSubject: Re: CloudSwift CRM proposal\n\nHi Neha,\n\nOne concern from our side is the lack of regional language support. We can close at 9 lakh after the discount you offered.\n\nSeparately, our Coimbatore branch wants a dealer onboarding pipeline, with a budget of around 4 lakh. This is looking great and we are keen to move ahead.\n\nRegards\nAarav Mehta\nHead of Sales, Brightwave Logistics\nMobile: 00000-10001\n\n----- Reply from Neha Kapoor, 26 Nov 2026 20:48 -----\nHi Aarav,\n\nLet me share the product demo link by 30 November 2026.\n\nRegards,\nNeha Kapoor\nCloudSwift",
+      "client_id": "CL-001"
+    },
+    {
+      "conversation_id": "CONV-073",
+      "channel": "WhatsApp",
+      "conversation_datetime": "2026-11-29T10:47:00+05:30",
+      "text": "WhatsApp chat | Customer number: 00000-10007\n[29/11/2026, 10:47] Neha Kapoor: Hi Rahul, this is Neha Kapoor from CloudSwift. Following up on our last conversation.\n[29/11/2026, 10:50] Rahul Sharma: Hi Neha, Rahul Sharma here.\n[29/11/2026, 10:56] Rahul Sharma: We want to roll out a CRM for our field sales team. Mainly we need role-based access for branch managers.\n[29/11/2026, 11:03] Neha Kapoor: Let me share the product demo link by 2 December 2026.\n[29/11/2026, 11:09] Rahul Sharma: We are still evaluating and nothing is decided yet.\n[29/11/2026, 11:10] Neha Kapoor: Understood, I will take care of it.",
+      "client_id": "CL-007"
+    },
+    {
+      "conversation_id": "CONV-106",
+      "channel": "Call Notes",
+      "conversation_datetime": "2026-12-07T15:01:00+05:30",
+      "text": "CALL NOTES\nDate: 07 Dec 2026, 15:01 IST | Duration: 23 min | Salesperson: Neha Kapoor\nContact: Aarav Mehta, Head of Sales, Brightwave Logistics\nPhone: 0000010001\nEmail: aarav.mehta@brightwavelogistics.example\nNotes:\n- Client confirmed go-ahead at ₹9,00,000; agreement to be shared.\n- Client was enthusiastic about the demo and proposal.\n- Follow-up: share the kickoff schedule tomorrow.",
+      "client_id": "CL-001"
+    },
+    {
+      "conversation_id": "CONV-112",
+      "channel": "Call Notes",
+      "conversation_datetime": "2026-12-09T09:25:00+05:30",
+      "text": "CALL NOTES\nDate: 09 Dec 2026, 09:25 IST | Duration: 19 min | Salesperson: Vikram Joshi\nContact: Priya Nair, Operations Manager, Malabar Cashew Exports\nPhone: 0000010002\nNotes:\n- Objection raised: the annual support charges.\n- Salesperson committed to circulate the implementation plan by 14 December 2026.\n- Client was enthusiastic about the demo and proposal.",
+      "client_id": "CL-002"
+    },
+    {
+      "conversation_id": "CONV-119",
+      "channel": "Email",
+      "conversation_datetime": "2026-12-10T10:54:00+05:30",
+      "text": "From: Rahul Sharma <Rahul.Sharma@Orchiddiagnostics.example>\nTo: Neha Kapoor <neha.kapoor@cloudswift.example>\nDate: Thu, 10 Dec 2026 10:54 +0530\nSubject: Re: CloudSwift CRM proposal\n\nHi Neha,\n\nThe budget is not decided, so I cannot give you a number now. One concern from our side is data security and hosting.\n\nI will discuss internally and see.\n\nRegards\nRahul Sharma\nGeneral Manager, Orchid Diagnostics\nMobile: 0000010007\n\n----- Reply from Neha Kapoor, 10 Dec 2026 11:54 -----\nHi Rahul,\n\nLet me call you to walk through the proposal by 13 December 2026.\n\nRegards,\nNeha Kapoor\nCloudSwift",
+      "client_id": "CL-007"
+    },
+    {
+      "conversation_id": "CONV-142",
+      "channel": "Call Notes",
+      "conversation_datetime": "2026-12-16T18:29:00+05:30",
+      "text": "CALL NOTES\nDate: 16 Dec 2026, 18:29 IST | Duration: 12 min | Salesperson: Neha Kapoor\nContact: Rahul Sharma, General Manager, Orchid Diagnostics\nPhone: +91-0000010007\nEmail: rahul.sharma@orchiddiagnostics.example\nNotes:\n- Client missed the scheduled call on 13 December 2026.\n- Tentative budget around 6 lakh, not yet confirmed.\n- Client was enthusiastic about the demo and proposal.\n- Follow-up: call the client next Monday.",
+      "client_id": "CL-007"
+    },
+    {
+      "conversation_id": "CONV-150",
+      "channel": "WhatsApp",
+      "conversation_datetime": "2026-12-18T15:55:00+05:30",
+      "text": "WhatsApp chat | Customer number: +91-0000010002\n[18/12/2026, 15:55] Vikram Joshi: Hi Priya, this is Vikram Joshi from CloudSwift. Happy to help with your CRM questions.\n[18/12/2026, 15:59] Priya Nair: Hi Vikram, Priya Nair here.\n[18/12/2026, 16:07] Priya Nair: Let us meet on 19 December 2026 at 11:30 to finalise the terms.\n[18/12/2026, 16:08] Vikram Joshi: Thanks for letting me know.\n[18/12/2026, 16:12] Priya Nair: The demo was very good and our team liked it.\n[18/12/2026, 16:18] Priya Nair: Please call me tomorrow.",
+      "client_id": "CL-002"
+    }
+  ]
+}
