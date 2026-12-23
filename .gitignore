@@ -30,3 +30,5 @@ copilot/demo_pipeline.db
 # OS clutter
 .DS_Store
 Thumbs.db
+.venv312/
+.venv/
