@@ -61,7 +61,7 @@ st.sidebar.caption("All 5 team modules connected.")
 
 
 def run_module_ui(file_path: str):
-    """Run a teammate's module UI while preserving unified theme & safe page config."""
+    """Run a module UI while preserving unified theme & safe page config."""
     if not os.path.exists(file_path):
         st.error(f"Could not find module file at: `{file_path}`")
         return
@@ -88,7 +88,7 @@ def run_module_ui(file_path: str):
             sys.path.remove(module_dir)
 
 
-# --- Top Search Bar & Quick Suggestions ---
+# --- Top Search Bar & Quick Navigation ---
 st.markdown(
     '<h1 class="cs-hero-title">☁️ CloudSwift <span class="cs-marker-highlight">AI-CRM</span></h1>',
     unsafe_allow_html=True,
@@ -103,23 +103,23 @@ if search_query:
 
 c1, c2, c3, c4, c5 = st.columns(5)
 with c1:
-    if st.button("📝 Paste-to-Record", use_container_width=True):
+    if st.button("📝 Paste-to-Record", width="stretch"):
         st.session_state.active_page = "Paste-to-Record"
         st.rerun()
 with c2:
-    if st.button("📊 Score & Risk", use_container_width=True):
+    if st.button("📊 Score & Risk", width="stretch"):
         st.session_state.active_page = "Score & Risk"
         st.rerun()
 with c3:
-    if st.button("🧠 Client Memory", use_container_width=True):
+    if st.button("🧠 Client Memory", width="stretch"):
         st.session_state.active_page = "Cited Client Memory"
         st.rerun()
 with c4:
-    if st.button("✅ Approval Queue", use_container_width=True):
+    if st.button("✅ Approval Queue", width="stretch"):
         st.session_state.active_page = "Approval Queue"
         st.rerun()
 with c5:
-    if st.button("🤖 Pipeline Copilot", use_container_width=True):
+    if st.button("🤖 Pipeline Copilot", width="stretch"):
         st.session_state.active_page = "Pipeline Copilot"
         st.rerun()
 
