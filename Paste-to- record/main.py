@@ -211,6 +211,131 @@ def resolve(matching, decision):
     reason = json.dumps({"action": action, "candidate_ids": matching["candidate_ids"]})
     return cid, deal, reviewer, reason
 
+def sync_deal_to_crm_records(db, row, contact, deal, deal_id):
+    """Sync one saved relational deal into the shared CRM table."""
+
+    objections = deal.get("objections") or []
+    competitors = deal.get("competitors") or []
+    requirements = deal.get("requirements") or []
+
+    budget_keywords = ("budget", "price", "cost", "expensive", "afford")
+    budget_objection = any(
+        keyword in objection.lower()
+        for objection in objections
+        for keyword in budget_keywords
+    )
+
+    budget_status = deal.get("budget_certainty") or "UNKNOWN"
+    value = deal.get("budget_inr") or 0
+
+    deal_name = deal.get("description") or f"Unnamed deal {deal_id[-8:]}"
+    company = contact.get("company_name") or "Unknown Client"
+
+    summary_parts = []
+    if requirements:
+        summary_parts.append("Requirements: " + "; ".join(requirements))
+    if objections:
+        summary_parts.append("Objections: " + "; ".join(objections))
+    if competitors:
+        summary_parts.append("Competitors: " + "; ".join(competitors))
+
+    summary = " | ".join(summary_parts) or "No additional deal details extracted."
+
+    recorded_at = (
+        row.conversation_datetime
+        or datetime.now(timezone.utc).isoformat()
+    )
+
+    # Use an existing relational stage if one has been recorded.
+    stage_row = db.execute(
+        "SELECT stage FROM deals WHERE deal_id = ?",
+        (deal_id,)
+    ).fetchone()
+
+    stage = (stage_row["stage"] if stage_row else None) or "Discovery"
+
+    record = {
+        "record_id": deal_id,
+        "deal_name": deal_name,
+        "company": company,
+        "channel": row.channel,
+        "stage": stage,
+        "value": value,
+        "sentiment": "Neutral",
+        "budget_status": budget_status,
+        "urgent": 0,
+        "delayed": 0,
+        "competitor": int(bool(competitors)),
+        "budget_objection": int(budget_objection),
+        "missed_followup": 0,
+        "summary": summary,
+        "raw_text": row.text,
+        "recorded_at": recorded_at,
+        "approval_status": "pending",
+        "draft_followup": "",
+    }
+
+    db.execute(
+        """
+        INSERT INTO crm_records (
+            record_id, deal_name, company, channel, stage, value,
+            sentiment, budget_status, urgent, delayed, competitor,
+            budget_objection, missed_followup, summary, raw_text,
+            recorded_at, approval_status, draft_followup, payload_json
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+        ON CONFLICT(record_id) DO UPDATE SET
+            deal_name = excluded.deal_name,
+            company = excluded.company,
+            channel = excluded.channel,
+            stage = excluded.stage,
+            value = excluded.value,
+            sentiment = excluded.sentiment,
+            budget_status = excluded.budget_status,
+            urgent = excluded.urgent,
+            delayed = excluded.delayed,
+            competitor = excluded.competitor,
+            budget_objection = excluded.budget_objection,
+            missed_followup = excluded.missed_followup,
+            summary = excluded.summary,
+            raw_text = excluded.raw_text,
+            recorded_at = excluded.recorded_at,
+            approval_status = CASE
+                WHEN crm_records.approval_status != 'pending'
+                     AND excluded.approval_status = 'pending'
+                THEN crm_records.approval_status
+                ELSE excluded.approval_status
+            END,
+            draft_followup = COALESCE(
+                NULLIF(excluded.draft_followup, ''),
+                crm_records.draft_followup
+            ),
+            payload_json = excluded.payload_json
+        """,
+        (
+            record["record_id"],
+            record["deal_name"],
+            record["company"],
+            record["channel"],
+            record["stage"],
+            record["value"],
+            record["sentiment"],
+            record["budget_status"],
+            record["urgent"],
+            record["delayed"],
+            record["competitor"],
+            record["budget_objection"],
+            record["missed_followup"],
+            record["summary"],
+            record["raw_text"],
+            record["recorded_at"],
+            record["approval_status"],
+            record["draft_followup"],
+            json.dumps(record, ensure_ascii=False),
+        ),
+    )
+
 def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None):
     contact, matching = data["contact"], data["matching"]
     conv = row.conversation_id
@@ -282,6 +407,7 @@ def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None)
             for field in ("requirements", "objections", "competitors"):
                 for quote in d[field]:
                     evidence(field, quote, quote, did)
+                    sync_deal_to_crm_records(db, row, contact, d, did)
         for t in data["tasks"]:
             did = existing["deal_id"] if existing else deals.get(t["deal_number"])
             if deals and not did:
