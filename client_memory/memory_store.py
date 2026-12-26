@@ -12,6 +12,28 @@ import numpy as np
 DEFAULT_CHROMA_DIR = Path(__file__).resolve().parent.parent / "data" / "chroma_client_memory"
 
 
+def compute_conversation_hash(
+    channel: str,
+    conversation_datetime: str,
+    raw_text: str,
+    client_id: str = "",
+    client_name: str = "",
+    company_name: str = "",
+) -> str:
+    """Create a short content fingerprint so auto-sync detects edits cleanly."""
+    payload = "|".join(
+        [
+            str(client_id or "").strip(),
+            str(client_name or "").strip(),
+            str(company_name or "").strip(),
+            str(channel or "").strip(),
+            str(conversation_datetime or "").strip(),
+            str(raw_text or "").strip(),
+        ]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 class CloudSwiftEmbeddingFunction(EmbeddingFunction[Documents]):
     """Deterministic 384-d word & trigram embedding compatible with ChromaDB 1.x on Python 3.14."""
 
@@ -102,6 +124,33 @@ class ClientMemoryStore:
     def count(self) -> int:
         return self._collection.count()
 
+    def delete_conversation(self, conversation_id: str) -> None:
+        """Delete all indexed chunks for one conversation_id."""
+        cid = str(conversation_id)
+        try:
+            self._collection.delete(where={"conversation_id": cid})
+        except Exception:
+            existing = self._collection.get(where={"conversation_id": cid}, include=[])
+            ids = existing.get("ids") or []
+            if ids:
+                self._collection.delete(ids=ids)
+
+    def get_indexed_fingerprints(self) -> dict[str, str]:
+        """Return {conversation_id: content_hash} for conversations currently in ChromaDB."""
+        data = self._collection.get(include=["metadatas"])
+        metadatas = data.get("metadatas") or []
+        fingerprints: dict[str, str] = {}
+        for meta in metadatas:
+            if not isinstance(meta, dict):
+                continue
+            conv_id = str(meta.get("conversation_id") or "").strip()
+            if not conv_id:
+                continue
+            conv_hash = str(meta.get("content_hash") or "").strip()
+            if conv_id not in fingerprints:
+                fingerprints[conv_id] = conv_hash
+        return fingerprints
+
     def upsert_conversation(
         self,
         conversation_id: str,
@@ -111,13 +160,26 @@ class ClientMemoryStore:
         raw_text: str,
         client_name: str = "",
         company_name: str = "",
+        content_hash: str | None = None,
     ) -> int:
         """Index one linked conversation into ChromaDB tagged with client_id, date, and channel."""
         chunks = chunk_text(raw_text)
         if not chunks:
+            self.delete_conversation(conversation_id)
             return 0
 
+        # Remove older chunks first so shrinking text never leaves orphan chunks behind.
+        self.delete_conversation(conversation_id)
+
         conv_date = extract_date_str(conversation_datetime)
+        digest = content_hash or compute_conversation_hash(
+            channel=channel,
+            conversation_datetime=conversation_datetime,
+            raw_text=raw_text,
+            client_id=client_id,
+            client_name=client_name,
+            company_name=company_name,
+        )
         ids = [f"{conversation_id}__chunk_{idx}" for idx in range(len(chunks))]
         metadatas = [
             {
@@ -129,6 +191,7 @@ class ClientMemoryStore:
                 "conversation_date": conv_date,
                 "conversation_datetime": str(conversation_datetime or conv_date),
                 "chunk_index": idx,
+                "content_hash": digest,
             }
             for idx in range(len(chunks))
         ]

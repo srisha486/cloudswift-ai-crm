@@ -13,7 +13,10 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from client_memory.memory_store import ClientMemoryStore, extract_date_str
+from client_memory.memory_store import (
+    ClientMemoryStore,
+    compute_conversation_hash,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
@@ -21,7 +24,7 @@ load_dotenv(ROOT_DIR / ".env")
 DEFAULT_DB_PATH = ROOT_DIR / "data" / "cloudswift.db"
 DATA_DIR = ROOT_DIR / "data"
 SAMPLE_SEED_PATH = Path(__file__).resolve().parent / "sample_seed.json"
-FALLBACK_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash")
+FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
 NOT_FOUND_TEXT = "Not found in client records."
 
 
@@ -35,7 +38,7 @@ def has_live_gemini() -> bool:
 
 
 def get_gemini_model() -> str:
-    return os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 
 
 def _load_from_sqlite(db_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -157,28 +160,63 @@ def sync_memory_index(
     data_dir: Path | None = None,
     force_reset: bool = False,
 ) -> dict[str, Any]:
-    """Index all linked conversations into ChromaDB tagged by client_id, date, and channel."""
+    """Incrementally sync linked conversations into ChromaDB (add/update changed, remove stale)."""
     mem_store = store or ClientMemoryStore()
     if force_reset:
         mem_store.reset()
 
     clients, convs, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
+    existing_fingerprints = {} if force_reset else mem_store.get_indexed_fingerprints()
+
+    desired_ids: set[str] = set()
     chunks_indexed = 0
+    conversations_updated = 0
+
     for conv in convs:
+        conv_id = str(conv["conversation_id"])
+        desired_ids.add(conv_id)
+        raw_text = conv.get("text") or conv.get("raw_text") or ""
+        conv_dt = conv.get("conversation_datetime") or ""
+        client_name = conv.get("full_name", "")
+        company_name = conv.get("company_name", "")
+
+        digest = compute_conversation_hash(
+            channel=conv["channel"],
+            conversation_datetime=conv_dt,
+            raw_text=raw_text,
+            client_id=conv["client_id"],
+            client_name=client_name,
+            company_name=company_name,
+        )
+
+        # Skip unchanged conversations so queries stay fast
+        if existing_fingerprints.get(conv_id) == digest:
+            continue
+
         chunks_indexed += mem_store.upsert_conversation(
-            conversation_id=conv["conversation_id"],
+            conversation_id=conv_id,
             client_id=conv["client_id"],
             channel=conv["channel"],
-            conversation_datetime=conv.get("conversation_datetime") or "",
-            raw_text=conv.get("text") or conv.get("raw_text") or "",
-            client_name=conv.get("full_name", ""),
-            company_name=conv.get("company_name", ""),
+            conversation_datetime=conv_dt,
+            raw_text=raw_text,
+            client_name=client_name,
+            company_name=company_name,
+            content_hash=digest,
         )
+        conversations_updated += 1
+
+    # Remove stale or unlinked conversations that are no longer in the active source
+    removed_count = 0
+    for stale_id in set(existing_fingerprints.keys()) - desired_ids:
+        mem_store.delete_conversation(stale_id)
+        removed_count += 1
 
     return {
         "source": source,
         "clients_count": len(clients),
         "conversations_indexed": len(convs),
+        "conversations_updated": conversations_updated,
+        "conversations_removed": removed_count,
         "chunks_indexed": chunks_indexed,
         "total_vectors": mem_store.count(),
     }
@@ -251,7 +289,6 @@ def _fallback_cited_answer(
         intent_terms = ["let me", "i will share", "i'll share", "send ", "share ", "schedule "]
     elif "call" in q_low and "previous" in q_low:
         intent_terms = ["call", "discussed", "follow-up", "demo"]
-
     search_terms = intent_terms or keywords
     matched: list[dict[str, Any]] = []
     for chunk in chunks:
@@ -302,7 +339,8 @@ def ask_client_memory(
     if client_id not in client_map:
         raise LookupError(f"Client '{client_id}' was not found.")
 
-    if mem_store.count() == 0:
+    # Auto-sync whenever index is empty OR active source is live SQLite so new saves appear automatically
+    if mem_store.count() == 0 or source == "sqlite":
         sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir)
 
     chunks = mem_store.query_client(client_id=client_id, question=clean_q, top_k=top_k)
