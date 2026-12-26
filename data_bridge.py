@@ -10,7 +10,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-SHARED_DB_PATH = DATA_DIR / "cloudswift_crm.db"
+SHARED_DB_PATH = DATA_DIR / "cloudswift.db"
 SHARED_JSON_PATH = DATA_DIR / "paste_records_sync.json"
 
 
@@ -296,3 +296,105 @@ def load_records_for_module(module: str) -> list[dict[str, Any]]:
             for r in records
         ]
     return records
+
+
+
+def update_score_risk_record(
+    record_id: str,
+    updates: dict[str, Any],
+) -> bool:
+    """Persist Score & Risk edits without changing unrelated CRM fields."""
+
+    allowed_fields = {
+        "stage",
+        "value",
+        "sentiment",
+        "budget_status",
+        "urgent",
+        "delayed",
+        "competitor",
+        "budget_objection",
+        "missed_followup",
+    }
+
+    if not record_id:
+        raise ValueError("A record ID is required.")
+
+    if not updates:
+        raise ValueError("No fields were supplied for updating.")
+
+    invalid_fields = set(updates) - allowed_fields
+    if invalid_fields:
+        raise ValueError(
+            f"Unsupported fields: {', '.join(sorted(invalid_fields))}"
+        )
+
+    clean_updates = dict(updates)
+
+    if "value" in clean_updates:
+        clean_updates["value"] = float(clean_updates["value"])
+
+    for field in (
+        "urgent",
+        "delayed",
+        "competitor",
+        "budget_objection",
+        "missed_followup",
+    ):
+        if field in clean_updates:
+            clean_updates[field] = int(bool(clean_updates[field]))
+
+    if "budget_status" in clean_updates:
+        clean_updates["budget_status"] = str(
+            clean_updates["budget_status"]
+        ).upper()
+
+    conn = _connect()
+
+    try:
+        row = conn.execute(
+            "SELECT payload_json FROM crm_records WHERE record_id = ?",
+            (record_id,),
+        ).fetchone()
+
+        if row is None:
+            return False
+
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            payload = {}
+
+        if not isinstance(payload, dict):
+            payload = {}
+
+        payload.update(clean_updates)
+
+        assignments = ", ".join(
+            f"{field} = ?" for field in clean_updates
+        )
+
+        values = list(clean_updates.values())
+        values.extend([json.dumps(payload, ensure_ascii=False), record_id])
+
+        conn.execute(
+            f"""
+            UPDATE crm_records
+            SET {assignments}, payload_json = ?
+            WHERE record_id = ?
+            """,
+            values,
+        )
+
+        conn.commit()
+
+    finally:
+        conn.close()
+
+    all_records = load_shared_records()
+    SHARED_JSON_PATH.write_text(
+        json.dumps(all_records, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    return True

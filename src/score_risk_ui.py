@@ -21,7 +21,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from data_bridge import load_shared_records
+from data_bridge import load_shared_records, update_score_risk_record
 from src.score_and_risk import score_deal
 
 SYNTHETIC_DIR = ROOT_DIR / "data" / "synthetic"
@@ -40,103 +40,364 @@ SENTIMENTS = ["Positive", "Neutral", "Negative"]
 BUDGET_STATUSES = ["CONFIRMED", "TENTATIVE", "UNKNOWN"]
 
 
+
 def _inject_module_css(theme: str) -> None:
+    """Apply a consistent CloudSwift design in both Light and Dark themes."""
+
     is_dark = str(theme).lower() == "dark"
 
     if is_dark:
-        bg_card = "rgba(30, 27, 46, 0.92)"
-        bg_card_alt = "rgba(42, 36, 66, 0.85)"
-        border_lavender = "rgba(167, 139, 250, 0.35)"
-        text_primary = "#f5f3ff"
-        text_secondary = "#c4b5fd"
-        accent = "#a78bfa"
-        accent_bg = "rgba(139, 92, 246, 0.18)"
-
-        hot_bg, hot_fg, hot_bd = "rgba(244, 63, 94, 0.22)", "#fda4af", "rgba(244, 63, 94, 0.55)"
-        warm_bg, warm_fg, warm_bd = "rgba(245, 158, 11, 0.22)", "#fcd34d", "rgba(245, 158, 11, 0.55)"
-        cold_bg, cold_fg, cold_bd = "rgba(56, 189, 248, 0.22)", "#7dd3fc", "rgba(56, 189, 248, 0.55)"
-
-        high_bg, high_fg, high_bd = "rgba(239, 68, 68, 0.24)", "#fca5a5", "rgba(239, 68, 68, 0.55)"
-        med_bg, med_fg, med_bd = "rgba(251, 191, 36, 0.22)", "#fde68a", "rgba(251, 191, 36, 0.55)"
-        low_bg, low_fg, low_bd = "rgba(16, 185, 129, 0.22)", "#6ee7b7", "rgba(16, 185, 129, 0.55)"
+        page_bg = "#211A30"
+        page_glow = "#38264B"
+        card_bg = "#302641"
+        card_alt = "#3B2D4E"
+        header_bg = "#7650C8"
+        border = "#80669E"
+        primary = "#FFFFFF"
+        secondary = "#E0D2F0"
+        muted = "#C5B5D8"
+        input_bg = "#392D49"
+        input_border = "#A18BB8"
+        accent = "#B69AF5"
+        accent_hover = "#D0BDFB"
+        table_alt = "#392E49"
+        shadow = "rgba(0,0,0,0.25)"
     else:
-        bg_card = "#faf5ff"
-        bg_card_alt = "#f3e8ff"
-        border_lavender = "#c4b5fd"
-        text_primary = "#1e1b4b"
-        text_secondary = "#5b21b6"
-        accent = "#7c3aed"
-        accent_bg = "rgba(124, 58, 237, 0.10)"
+        page_bg = "#F5EDFF"
+        page_glow = "#FCEBFA"
+        card_bg = "#FFFFFF"
+        card_alt = "#F5EDFF"
+        header_bg = "#BFA6F1"
+        border = "#30243E"
+        primary = "#241632"
+        secondary = "#49365F"
+        muted = "#665879"
+        input_bg = "#FFFFFF"
+        input_border = "#B7A8C9"
+        accent = "#6336D5"
+        accent_hover = "#4D25B8"
+        table_alt = "#F7F2FC"
+        shadow = "rgba(44,25,70,0.12)"
 
-        hot_bg, hot_fg, hot_bd = "#ffe4e6", "#9f1239", "#fda4af"
-        warm_bg, warm_fg, warm_bd = "#fef3c7", "#92400e", "#fcd34d"
-        cold_bg, cold_fg, cold_bd = "#e0f2fe", "#075985", "#7dd3fc"
-
-        high_bg, high_fg, high_bd = "#fee2e2", "#991b1b", "#fca5a5"
-        med_bg, med_fg, med_bd = "#fef3c7", "#92400e", "#fbbf24"
-        low_bg, low_fg, low_bd = "#d1fae5", "#065f46", "#34d399"
+    # Risk and lead-tier colors retain readable contrast in both themes.
+    if is_dark:
+        hot_bg, hot_fg = "#57283B", "#FFC0D1"
+        warm_bg, warm_fg = "#59421F", "#FFE0A0"
+        cold_bg, cold_fg = "#203F58", "#B6E5FF"
+        high_bg, high_fg = "#612B35", "#FFC1C8"
+        med_bg, med_fg = "#59451F", "#FFE39C"
+        low_bg, low_fg = "#194B3D", "#A9F2D2"
+    else:
+        hot_bg, hot_fg = "#FFE0E9", "#941D49"
+        warm_bg, warm_fg = "#FFF0C9", "#805000"
+        cold_bg, cold_fg = "#DDF2FF", "#07547D"
+        high_bg, high_fg = "#FFE1E3", "#A21D2B"
+        med_bg, med_fg = "#FFF0C9", "#805000"
+        low_bg, low_fg = "#D9F5E9", "#086343"
 
     st.markdown(
         f"""
 <style>
+/* ---------- Page background and typography ---------- */
+
+.stApp {{
+    background:
+        radial-gradient(ellipse at 10% 0%, {page_glow} 0%, transparent 48%),
+        linear-gradient(135deg, {page_bg}, {card_alt});
+    color: {primary};
+}}
+
+[data-testid="stAppViewContainer"] {{
+    background: transparent;
+}}
+
+.main .block-container {{
+    color: {primary};
+    padding-top: 1.8rem;
+    padding-bottom: 3rem;
+    max-width: 1500px;
+}}
+
+.stMarkdown, .stMarkdown p, .stMarkdown li,
+.stMarkdown span, .stCaption, [data-testid="stCaptionContainer"] {{
+    color: {secondary};
+}}
+
+h1, h2, h3, h4, h5, h6,
+.stMarkdown h1, .stMarkdown h2,
+.stMarkdown h3, .stMarkdown h4 {{
+    color: {primary} !important;
+    font-weight: 750 !important;
+}}
+
+/* ---------- Main hero ---------- */
+
 .sr-hero {{
-    background: linear-gradient(135deg, {accent_bg}, {bg_card});
-    border: 1px solid {border_lavender};
-    border-radius: 16px;
-    padding: 1.15rem 1.35rem;
+    background: linear-gradient(115deg, {header_bg}, {card_bg});
+    border: 2px solid {border};
+    border-radius: 22px;
+    padding: 1.5rem 1.7rem;
+    margin: 0 0 1.35rem 0;
+    color: {primary};
+    box-shadow: 0 6px 18px {shadow};
+}}
+
+.sr-hero h3 {{
+    color: {primary} !important;
+    font-size: 2rem;
+    font-weight: 850 !important;
+    margin: 0 0 0.4rem 0;
+}}
+
+.sr-hero p {{
+    color: {secondary} !important;
+    font-size: 1rem;
+    margin: 0;
+}}
+
+/* ---------- Cards ---------- */
+
+.sr-card, .sr-ai-card {{
+    background: {card_bg};
+    border: 2px solid {border};
+    border-radius: 19px;
+    padding: 1.25rem 1.35rem;
     margin-bottom: 1rem;
-    color: {text_primary};
+    color: {primary};
+    box-shadow: 0 5px 16px {shadow};
 }}
-.sr-hero h3 {{ margin: 0 0 0.25rem 0; color: {text_primary}; }}
-.sr-hero p {{ margin: 0; color: {text_secondary}; font-size: 0.94rem; }}
-.sr-card {{
-    background: {bg_card};
-    border: 1px solid {border_lavender};
-    border-radius: 14px;
-    padding: 1rem 1.2rem;
-    margin-bottom: 0.9rem;
-    color: {text_primary};
-}}
+
 .sr-ai-card {{
-    background: {bg_card_alt};
-    border: 1px solid {accent};
-    border-left: 5px solid {accent};
-    border-radius: 14px;
-    padding: 1rem 1.2rem;
-    margin-bottom: 0.9rem;
-    color: {text_primary};
+    background: {card_alt};
+    border-left: 6px solid {accent};
 }}
-.sr-muted {{ color: {text_secondary}; font-size: 0.88rem; }}
+
+.sr-card h4, .sr-ai-card h4 {{
+    color: {primary} !important;
+    font-weight: 800;
+}}
+
+.sr-muted {{
+    color: {muted} !important;
+    font-size: 0.88rem;
+}}
+
+/* ---------- Metric cards ---------- */
+
+[data-testid="stMetric"] {{
+    background: {card_bg};
+    border: 2px solid {border};
+    border-radius: 17px;
+    padding: 1rem 1.1rem;
+    box-shadow: 0 4px 13px {shadow};
+}}
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricLabel"] p {{
+    color: {secondary} !important;
+    font-weight: 700 !important;
+}}
+
+[data-testid="stMetricValue"],
+[data-testid="stMetricValue"] div {{
+    color: {primary} !important;
+    font-weight: 850 !important;
+}}
+
+/* ---------- Lead tier and risk badges ---------- */
+
 .sr-badge {{
     display: inline-block;
-    padding: 0.22rem 0.65rem;
+    padding: 0.3rem 0.75rem;
     border-radius: 999px;
     font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-weight: 800;
+    letter-spacing: 0.01em;
     margin-right: 0.35rem;
-    margin-bottom: 0.25rem;
+    margin-bottom: 0.3rem;
     border: 1px solid transparent;
 }}
-.sr-hot {{ background: {hot_bg}; color: {hot_fg}; border-color: {hot_bd}; }}
-.sr-warm {{ background: {warm_bg}; color: {warm_fg}; border-color: {warm_bd}; }}
-.sr-cold {{ background: {cold_bg}; color: {cold_fg}; border-color: {cold_bd}; }}
-.sr-high {{ background: {high_bg}; color: {high_fg}; border-color: {high_bd}; }}
-.sr-med {{ background: {med_bg}; color: {med_fg}; border-color: {med_bd}; }}
-.sr-low {{ background: {low_bg}; color: {low_fg}; border-color: {low_bd}; }}
-.sr-flag {{ background: {accent_bg}; color: {text_primary}; border-color: {border_lavender}; }}
+
+.sr-hot {{ background: {hot_bg}; color: {hot_fg} !important; }}
+.sr-warm {{ background: {warm_bg}; color: {warm_fg} !important; }}
+.sr-cold {{ background: {cold_bg}; color: {cold_fg} !important; }}
+.sr-high {{ background: {high_bg}; color: {high_fg} !important; }}
+.sr-med {{ background: {med_bg}; color: {med_fg} !important; }}
+.sr-low {{ background: {low_bg}; color: {low_fg} !important; }}
+.sr-flag {{
+    background: {card_alt};
+    color: {primary} !important;
+    border-color: {border};
+}}
+
+/* ---------- Score progress bar ---------- */
+
 .sr-progress-wrap {{
     width: 100%;
-    height: 10px;
+    height: 11px;
     border-radius: 999px;
-    background: {border_lavender};
+    background: {border};
     overflow: hidden;
-    margin: 0.4rem 0 0.8rem 0;
+    margin: 0.55rem 0 0.9rem 0;
 }}
+
 .sr-progress-fill {{
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #7c3aed, #a78bfa, #ec4899);
+    background: linear-gradient(90deg, #7040D8, #A77BEE, #E58BCB);
+}}
+
+/* ---------- Input fields and dropdowns ---------- */
+
+.stTextInput label, .stSelectbox label,
+.stNumberInput label, .stTextArea label,
+.stCheckbox label, .stRadio label,
+.stDateInput label {{
+    color: {primary} !important;
+    font-weight: 700 !important;
+}}
+
+.stTextInput input, .stNumberInput input,
+.stTextArea textarea,
+[data-baseweb="select"] > div {{
+    background-color: {input_bg} !important;
+    color: {primary} !important;
+    border-color: {input_border} !important;
+    border-radius: 9px !important;
+}}
+
+.stTextInput input::placeholder,
+.stTextArea textarea::placeholder {{
+    color: {muted} !important;
+    opacity: 1;
+}}
+
+[data-baseweb="select"] *,
+[data-baseweb="popover"] *,
+[data-baseweb="menu"] * {{
+    color: {primary} !important;
+}}
+
+[data-baseweb="popover"],
+[data-baseweb="menu"] {{
+    background: {card_bg} !important;
+}}
+
+/* ---------- Buttons ---------- */
+
+.stButton > button,
+.stFormSubmitButton > button {{
+    background: {accent};
+    color: #FFFFFF !important;
+    border: 2px solid {border};
+    border-radius: 11px;
+    font-weight: 800;
+    min-height: 2.7rem;
+    transition: all 0.2s ease;
+}}
+
+.stButton > button:hover,
+.stFormSubmitButton > button:hover {{
+    background: {accent_hover};
+    color: #FFFFFF !important;
+    border-color: {primary};
+}}
+
+/* ---------- Tables ---------- */
+
+[data-testid="stDataFrame"] {{
+    background-color: {"#302641" if is_dark else "#F5EDFF"} !important;
+    border: 2px solid {border} !important;
+    border-radius: 13px;
+    overflow: hidden;
+}}
+
+[data-testid="stDataFrame"] iframe {{
+    background-color: {"#302641" if is_dark else "#F5EDFF"} !important;
+}}
+
+[data-testid="stDataFrame"] canvas {{
+    background-color: {"#302641" if is_dark else "#F5EDFF"} !important;
+}}
+
+[data-testid="stDataFrame"] [role="grid"] {{
+    background-color: {"#302641" if is_dark else "#F5EDFF"} !important;
+}}
+/* ---------- Expanders and forms ---------- */
+
+[data-testid="stExpander"] {{
+    background: {card_bg};
+    border: 2px solid {border};
+    border-radius: 15px;
+}}
+
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] summary p {{
+    color: {primary} !important;
+    font-weight: 750 !important;
+}}
+
+[data-testid="stForm"] {{
+    background: {card_alt};
+    border: 1px solid {border};
+    border-radius: 13px;
+    padding: 1rem;
+}}
+
+       /* ---------- Alerts and separators ---------- */
+
+        [data-testid="stAlert"] {{
+        background-color: {"#292333" if is_dark else "#FFFFFF"} !important;
+        border: 1px solid {border} !important;
+        border-radius: 12px;
+    }}
+
+    [data-testid="stAlert"] *,
+    [data-testid="stAlert"] [data-testid="stMarkdownContainer"] * {{
+        color: {"#FFFFFF" if is_dark else "#241632"} !important;
+        -webkit-text-fill-color: {"#FFFFFF" if is_dark else "#241632"} !important;
+        opacity: 1 !important;
+    }}
+
+    hr {{
+        border-color: {border} !important;
+    }}
+
+        .sr-factor {{
+        background: {card_alt} !important;
+        color: {primary} !important;
+        border: 1px solid {border};
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin: 6px 0;
+        font-weight: 600;
+    }}
+
+/* ---------- Progress and captions ---------- */
+
+.stProgress > div > div > div {{
+    background: {accent} !important;
+}}
+
+small, .stCaption {{
+    color: {muted} !important;
+}}
+
+/* ---------- Responsive layout ---------- */
+
+@media (max-width: 768px) {{
+    .main .block-container {{
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }}
+
+    .sr-hero {{
+        padding: 1rem;
+    }}
+
+    .sr-hero h3 {{
+        font-size: 1.55rem;
+    }}
 }}
 </style>
 """,
@@ -323,11 +584,37 @@ def _load_common_synthetic_records() -> list[dict[str, Any]]:
                     "summary": summary,
                     "raw_text": raw_text,
                     "recorded_at": recorded_at,
+                    "outcome": (
+                        deal.get("outcome")
+                        or deal.get("deal_outcome")
+                        or item.get("outcome")
+                        or item.get("deal_outcome")
+                        or ""
+                    ),
                 }
             )
 
     return records
 
+def _normalise_outcome(value: Any, stage: str) -> str:
+    """Return an explicit deal outcome without guessing."""
+
+    text = str(value or "").strip().lower()
+
+    if text in {"won", "closed won", "accepted", "successful"}:
+        return "Accepted"
+
+    if text in {"lost", "closed lost", "rejected", "unsuccessful"}:
+        return "Rejected"
+
+    # A closed stage is a usable recorded outcome.
+    if stage == "Closed Won":
+        return "Accepted"
+
+    if stage == "Closed Lost":
+        return "Rejected"
+
+    return "Not recorded"
 
 def _build_deal_record(
     deal_id: str,
@@ -369,6 +656,10 @@ def _build_deal_record(
         "risk_flags": res["risk_flags"],
         "explanation": res["explanation"],
         "score_breakdown": res["score_breakdown"],
+        "outcome": _normalise_outcome(
+    inputs.get("outcome") or inputs.get("deal_outcome"),
+    stage,
+),
     }
 
 
@@ -424,81 +715,233 @@ def _load_initial_deals() -> tuple[list[dict[str, Any]], str]:
     return enriched, source_label
 
 
+
 def generate_ai_prediction(
     selected: dict[str, Any],
     all_deals: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    """
+    Transparent rule-based prediction.
+    This is not a trained machine-learning model.
+    """
+
     total = max(1, len(all_deals))
+
     avg_score = sum(d["score"] for d in all_deals) / total
 
-    same_stage = [d for d in all_deals if d["stage"] == selected["stage"]]
-    stage_avg = sum(d["score"] for d in same_stage) / max(1, len(same_stage))
+    same_stage = [
+        d for d in all_deals
+        if d["stage"] == selected["stage"]
+    ]
 
-    company_deals = [d for d in all_deals if d["company"] == selected["company"]]
-    company_value = sum(d["value"] for d in company_deals)
-    high_risk_count = sum(1 for d in all_deals if d["risk_level"] == "High")
+    stage_avg = (
+        sum(d["score"] for d in same_stage) / len(same_stage)
+        if same_stage else avg_score
+    )
 
-    win_prob = int(max(5, min(96, selected["score"] - (selected["risk_points"] * 5) + 12)))
+    # Estimate based on score and risk.
+    # This is a heuristic percentage, not a statistically
+    # calibrated probability.
+    win_prob = int(max(
+        5,
+        min(
+            95,
+            selected["score"]
+            - selected["risk_points"] * 5
+            + 12
+        )
+    ))
 
-    if win_prob >= 75:
-        outlook = "Very likely to win"
-        summary = "This deal looks strong and ready to move toward closing."
+    if selected["stage"] == "Closed Won":
+        win_prob = 100
+        outlook = "Already Won"
+        summary = "This deal is recorded as Closed Won."
+    elif selected["stage"] == "Closed Lost":
+        win_prob = 0
+        outlook = "Already Lost"
+        summary = "This deal is recorded as Closed Lost."
+    elif win_prob >= 75:
+        outlook = "Likely to Win"
+        summary = "Strong positive signals are present, but closing is not guaranteed."
     elif win_prob >= 50:
-        outlook = "Fair chance of winning"
-        summary = "This deal is in decent shape, but a few small fixes will improve your odds."
+        outlook = "Uncertain / Moderate Chance"
+        summary = "The deal has some positive signals, but important factors need attention."
     else:
-        outlook = "At risk of slipping away"
-        summary = "This deal needs quick attention so the customer doesn't lose interest."
+        outlook = "At Risk of Being Lost"
+        summary = "Several negative signals are reducing the estimated chance of winning."
 
-    if selected["score"] > avg_score + 5:
-        vs_others = (
-            f"Stronger than most of your other deals "
-            f"(this deal is {selected['score']}/100, while your typical deal is around {avg_score:.0f}/100)."
+    breakdown = selected.get("score_breakdown", [])
+
+    positive_factors = [
+        f"{item['factor'].replace('_', ' ').title()}: +{item['points']} points"
+        for item in breakdown
+        if item.get("points", 0) > 0
+    ]
+
+    negative_factors = [
+        f"{item['factor'].replace('_', ' ').title()}: {item['points']} points"
+        for item in breakdown
+        if item.get("points", 0) < 0
+    ]
+
+    risk_reasons = [
+        flag.replace("_", " ").title()
+        for flag in selected.get("risk_flags", [])
+    ]
+
+    # Explain the score category.
+    if selected["score"] >= 70:
+        score_reason = (
+            "High lead score: positive signals outweigh the negative "
+            "signals in the scoring formula."
         )
-    elif selected["score"] < avg_score - 5:
-        vs_others = (
-            f"Weaker than most of your other deals "
-            f"(this deal is {selected['score']}/100, while your typical deal is around {avg_score:.0f}/100)."
+    elif selected["score"] >= 45:
+        score_reason = (
+            "Medium lead score: the deal has a mixture of positive "
+            "and negative signals, so it needs further development."
         )
     else:
-        vs_others = (
-            f"About average compared to your other deals "
-            f"(typical deal is around {avg_score:.0f}/100)."
+        score_reason = (
+            "Low lead score: negative signals and/or missing information "
+            "are reducing the deal's strength."
         )
 
-    if selected["score"] > stage_avg + 5:
-        vs_stage = f"Doing better than other deals currently in the '{selected['stage']}' step."
-    elif selected["score"] < stage_avg - 5:
-        vs_stage = f"Slightly behind other deals currently in the '{selected['stage']}' step."
+    # Explain the risk category separately from the score.
+    if selected["risk_level"] == "High":
+        risk_reason = (
+            "High risk because several warning indicators have accumulated."
+        )
+    elif selected["risk_level"] == "Medium":
+        risk_reason = (
+            "Medium risk because some warning indicators are present, "
+            "but the accumulated risk is not yet in the high category."
+        )
     else:
-        vs_stage = f"Right in line with other deals in the '{selected['stage']}' step."
+        risk_reason = (
+            "Low risk because relatively few risk indicators are currently recorded."
+        )
 
-    actions: list[str] = []
-    if selected["missed_followup"]:
-        actions.append("Reach back out today — a missed follow-up is currently slowing this deal down.")
-    if selected["delayed"]:
-        actions.append("Book a quick 15-minute call to check in and get things moving again.")
-    if selected["budget_objection"]:
-        actions.append("Offer smaller payment steps or a flexible plan to make the price easier to approve.")
-    if selected["competitor"]:
-        actions.append("Share a simple comparison showing why your solution is the better value.")
-    if selected["budget_status"] == "UNKNOWN":
-        actions.append("Ask who approves the budget and when funds will be ready.")
+    outcome = selected.get("outcome", "Not recorded")
+
+    if outcome == "Accepted" and selected["score"] >= 70:
+        outcome_explanation = (
+            "The recorded accepted outcome is consistent with the high score."
+        )
+    elif outcome == "Accepted" and selected["score"] < 45:
+        outcome_explanation = (
+            "The deal was accepted despite its low score. The scoring "
+            "indicators may not capture every reason behind the decision. "
+            "Review the customer context and decision evidence."
+        )
+    elif outcome == "Accepted":
+        outcome_explanation = (
+            "The deal was accepted with a medium score. Some positive "
+            "business factors may have outweighed its weaknesses."
+        )
+    elif outcome == "Rejected" and selected["score"] >= 70:
+        outcome_explanation = (
+            "The deal was rejected despite its high score. A strong lead "
+            "score does not guarantee acceptance. Review customer objections, "
+            "competition, commercial terms and the recorded rejection reason."
+        )
+    elif outcome == "Rejected" and selected["score"] < 45:
+        outcome_explanation = (
+            "The deal was rejected and its low score indicates weaknesses "
+            "that may have contributed. Review the recorded rejection reason."
+        )
+    elif outcome == "Rejected":
+        outcome_explanation = (
+            "The deal was rejected despite its medium score. Review the "
+            "customer's decision and any unrecorded factors."
+        )
+    else:
+        outcome_explanation = (
+            "No final accepted/rejected outcome is recorded. This is a "
+            "prediction, not a confirmed business decision."
+        )
+
+    # Assess data completeness, not prediction accuracy.
+    required_fields = [
+        "stage",
+        "sentiment",
+        "budget_status",
+        "value",
+    ]
+
+    available = sum(
+        1 for field in required_fields
+        if selected.get(field) not in (None, "", "UNKNOWN")
+    )
+
+    data_completeness = int(
+        available / len(required_fields) * 100
+    )
+
+    actions = []
+
+    if selected.get("missed_followup"):
+        actions.append(
+            "Complete the missed follow-up and contact the customer."
+        )
+
+    if selected.get("delayed"):
+        actions.append(
+            "Ask the customer about the delay and agree on a decision date."
+        )
+
+    if selected.get("budget_objection"):
+        actions.append(
+            "Discuss pricing concerns and offer suitable commercial options."
+        )
+
+    if selected.get("competitor"):
+        actions.append(
+            "Understand the competitor's offer and explain your differentiation."
+        )
+
+    if selected.get("budget_status") == "UNKNOWN":
+        actions.append(
+            "Confirm the customer's budget and approval process."
+        )
+
+    if selected.get("sentiment") == "Negative":
+        actions.append(
+            "Understand the customer's dissatisfaction and address it."
+        )
+
     if not actions:
-        actions.append("Confirm a final decision date and send the agreement to close the deal.")
+        actions.append(
+            "Confirm the customer's requirements, decision-maker and expected closing date."
+        )
 
     return {
         "win_prob": win_prob,
         "outlook": outlook,
         "summary": summary,
-        "vs_others": vs_others,
-        "vs_stage": vs_stage,
-        "company_deal_count": len(company_deals),
-        "company_value": company_value,
-        "high_risk_count": high_risk_count,
+        "score_reason": score_reason,
+        "risk_reason": risk_reason,
+        "outcome": outcome,
+        "outcome_explanation": outcome_explanation,
+        "positive_factors": positive_factors,
+        "negative_factors": negative_factors,
+        "risk_reasons": risk_reasons,
+        "data_completeness": data_completeness,
+        "vs_others": (
+            f"This deal scores {selected['score']}/100. "
+            f"The average score across the dataset is {avg_score:.0f}/100."
+        ),
+        "vs_stage": (
+            f"The average score for deals at the "
+            f"{selected['stage']} stage is {stage_avg:.0f}/100."
+        ),
         "actions": actions,
     }
 
+def _show_factor(text: str) -> None:
+    st.markdown(
+        f'<div class="sr-factor">{escape(str(text))}</div>',
+        unsafe_allow_html=True,
+    )
 
 def render(
     theme: str = "Dark",
@@ -508,6 +951,9 @@ def render(
     risk_filter: str = "All",
 ) -> None:
     _inject_module_css(theme)
+    if "sr_save_success" in st.session_state:
+        st.success(st.session_state["sr_save_success"])
+        del st.session_state["sr_save_success"]
 
     try:
         latest_deals, source_label = _load_initial_deals()
@@ -559,10 +1005,16 @@ def render(
         st.caption(f"Source: {source_label} • {len(active_deals)} deal(s).")
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total Deals", len(active_deals))
-    m2.metric("🔥 Hot Deals", sum(1 for d in active_deals if d["tier"] == "Hot"))
-    m3.metric("🔴 High Risk", sum(1 for d in active_deals if d["risk_level"] == "High"))
-    m4.metric("🟡 Medium Risk", sum(1 for d in active_deals if d["risk_level"] == "Medium"))
+
+    total_deals = len(active_deals)
+    low_risk = sum(1 for d in active_deals if d["risk_level"] == "Low")
+    medium_risk = sum(1 for d in active_deals if d["risk_level"] == "Medium")
+    high_risk = sum(1 for d in active_deals if d["risk_level"] == "High")
+
+    m1.metric("Total Deals", total_deals)
+    m2.metric("🟢 Low Risk", low_risk)
+    m3.metric("🟡 Medium Risk", medium_risk)
+    m4.metric("🔴 High Risk", high_risk)
 
     f1, f2, f3 = st.columns([1, 1, 1.5])
     tier_choice = f1.selectbox("Filter by Tier", ["All", "Hot", "Warm", "Cold"], key="sr_tier_filter")
@@ -621,9 +1073,9 @@ def render(
         or '<span class="sr-badge sr-low">✓ No active flags</span>'
     )
 
-    inspector_col, ai_col = st.columns([1.05, 1.15])
+    st.markdown("### Deal Information")
 
-    with inspector_col:
+    with st.container():
         progress_w = max(0, min(100, int(selected["score"])))
         card_html = (
             '<div class="sr-card">'
@@ -638,47 +1090,127 @@ def render(
         )
         st.markdown(card_html, unsafe_allow_html=True)
 
-    with ai_col:
+    st.markdown("---")
+    with st.container():
         ai = generate_ai_prediction(selected, active_deals)
-        actions_html = "".join(f"<li>{escape(action)}</li>" for action in ai["actions"])
-        ai_html = (
+
+        st.markdown(
             '<div class="sr-ai-card">'
-            '<h4 style="margin:0 0 0.35rem 0;">🤖 AI Outlook &amp; Simple Advice</h4>'
-            f'<div class="sr-muted">Checked against all <strong>{len(active_deals)}</strong> deals on this page '
-            f'({ai["high_risk_count"]} currently need urgent attention).</div>'
-            f'<p style="margin:0.6rem 0 0.25rem 0;"><strong>Chance of Winning:</strong> {ai["win_prob"]}% &mdash; '
-            f'<strong>{escape(ai["outlook"])}</strong><br/>'
-            f'<span class="sr-muted">{escape(ai["summary"])}</span></p>'
-            f'<p style="margin:0.45rem 0;"><strong>How it compares:</strong><br/>'
-            f'&bull; {escape(ai["vs_others"])}<br/>'
-            f'&bull; {escape(ai["vs_stage"])}<br/>'
-            f'&bull; Total business with this customer: <strong>{ai["company_deal_count"]} deal(s) worth ₹{ai["company_value"]:,.0f}.</strong></p>'
-            '<strong>What to do next:</strong>'
-            f'<ul style="margin:0.35rem 0 0 1.2rem; padding:0;">{actions_html}</ul>'
-            '</div>'
+            '<h4>🤖 AI Outlook & Deal Explanation</h4>'
+            '</div>',
+            unsafe_allow_html=True,
         )
-        st.markdown(ai_html, unsafe_allow_html=True)
+
+        st.metric(
+            "Estimated Win Probability",
+            f"{ai['win_prob']}%"
+        )
+
+        st.subheader(ai["outlook"])
+        st.write(ai["summary"])
+
+        st.markdown("### Why did this deal get this score?")
+        st.write(ai["score_reason"])
+
+        st.markdown("### Why is this deal at this risk level?")
+        st.write(ai["risk_reason"])
+
+        st.markdown("### Recorded Business Outcome")
+        st.write(f"**Outcome:** {ai['outcome']}")
+        st.write(ai["outcome_explanation"])
+
+        st.markdown("### Positive Factors")
+        if ai["positive_factors"]:
+            for reason in ai["positive_factors"]:
+                _show_factor(reason)
+        else:
+            _show_factor("No positive scoring factors were recorded.")
+
+        st.markdown("### Negative Factors")
+        if ai["negative_factors"]:
+            for reason in ai["negative_factors"]:
+                _show_factor(reason)
+        else:
+            _show_factor("No negative scoring factors were recorded.")
+
+        st.markdown("### Risk Warnings")
+        if ai["risk_reasons"]:
+            for reason in ai["risk_reasons"]:
+                _show_factor(reason)
+        else:
+            _show_factor("No active risk warnings were recorded.")
+
+        st.markdown("### Comparison with Other Deals")
+        st.write(ai["vs_others"])
+        st.write(ai["vs_stage"])
+
+        st.markdown("### Data Completeness")
+        st.progress(ai["data_completeness"] / 100)
+        st.caption(
+            f"{ai['data_completeness']}% of the selected basic "
+            "prediction fields are available. This measures data "
+            "completeness, not prediction accuracy."
+        )
+
+        st.markdown("### Recommended Next Actions")
+        for action in ai["actions"]:
+            st.markdown(f"- {action}")
+
+        st.caption(
+            "Prediction method: transparent rule-based estimate. "
+            "It is not yet a trained or statistically validated AI model."
+        )
+
+
 
     with st.expander("✏️ Edit Deal & Re-run Score / AI Prediction"):
         with st.form(key=f"edit_form_{selected['id']}"):
             c1, c2, c3 = st.columns(3)
-            new_stage = c1.selectbox("Stage", STAGES, index=STAGES.index(selected["stage"]))
-            new_sentiment = c2.selectbox("Sentiment", SENTIMENTS, index=SENTIMENTS.index(selected["sentiment"]))
+
+            new_stage = c1.selectbox(
+                "Stage",
+                STAGES,
+                index=STAGES.index(selected["stage"]),
+            )
+            new_sentiment = c2.selectbox(
+                "Sentiment",
+                SENTIMENTS,
+                index=SENTIMENTS.index(selected["sentiment"]),
+            )
             new_budget = c3.selectbox(
                 "Budget Status",
                 BUDGET_STATUSES,
                 index=BUDGET_STATUSES.index(selected["budget_status"]),
             )
-            new_value = st.number_input("Deal Value (INR)", min_value=0.0, value=float(selected["value"]), step=25000.0)
+
+            new_value = st.number_input(
+                "Deal Value (INR)",
+                min_value=0.0,
+                value=float(selected["value"]),
+                step=25000.0,
+            )
 
             f_c1, f_c2, f_c3, f_c4, f_c5 = st.columns(5)
+
             new_urgent = f_c1.checkbox("Urgent", value=selected["urgent"])
             new_delayed = f_c2.checkbox("Delayed", value=selected["delayed"])
-            new_competitor = f_c3.checkbox("Competitor", value=selected["competitor"])
-            new_budget_obj = f_c4.checkbox("Budget Objection", value=selected["budget_objection"])
-            new_missed = f_c5.checkbox("Missed Follow-up", value=selected["missed_followup"])
+            new_competitor = f_c3.checkbox(
+                "Competitor",
+                value=selected["competitor"],
+            )
+            new_budget_obj = f_c4.checkbox(
+                "Budget Objection",
+                value=selected["budget_objection"],
+            )
+            new_missed = f_c5.checkbox(
+                "Missed Follow-up",
+                value=selected["missed_followup"],
+            )
 
-            if st.form_submit_button("Save & Recalculate", type="primary"):
+            if st.form_submit_button(
+                "Save & Recalculate",
+                type="primary",
+            ):
                 updated_inputs = {
                     "stage": new_stage,
                     "sentiment": new_sentiment,
@@ -690,14 +1222,51 @@ def render(
                     "budget_objection": new_budget_obj,
                     "missed_followup": new_missed,
                 }
-                st.session_state.sr_deals[real_idx] = _build_deal_record(
-                    deal_id=selected["id"],
-                    deal_name=selected["deal_name"],
-                    company=selected["company"],
-                    inputs=updated_inputs,
-                )
-                st.session_state.setdefault("sr_edited_ids", set()).add(selected["id"])
-                st.rerun()
+
+                try:
+                    shared_record_ids = {
+                        str(rec.get("record_id") or rec.get("id") or "")
+                        for rec in load_shared_records()
+                    }
+
+                    if selected["id"] in shared_record_ids:
+                        saved = update_score_risk_record(
+                            selected["id"],
+                            updated_inputs,
+                        )
+
+                        if not saved:
+                            st.error(
+                                "Shared record not found. "
+                                "Changes were not saved."
+                            )
+                            st.stop()
+
+                    updated_deal = _build_deal_record(
+                        deal_id=selected["id"],
+                        deal_name=selected["deal_name"],
+                        company=selected["company"],
+                        inputs=updated_inputs,
+                    )
+
+                    st.session_state.sr_deals[real_idx] = updated_deal
+
+                    st.session_state.setdefault(
+                        "sr_edited_ids",
+                        set(),
+                    ).add(selected["id"])
+
+                    st.success(
+                        "✓ Changes saved successfully! Deal values, lead score and risk assessment have been updated."
+                    )
+                    st.session_state["sr_save_success"] = (
+                    "✓ Changes saved successfully!"
+               )
+
+                    st.rerun()
+
+                except Exception as error:
+                    st.error(f"Could not save deal changes: {error}")
 
 
 if __name__ == "__main__":
