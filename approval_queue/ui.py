@@ -102,44 +102,56 @@ def normalize_channel(value):
     return value
 
 
+
 def starts_with_letter(value, letter):
-    words = re.findall(r"[A-Za-z0-9]+", str(value or ""))
-    return any(word.casefold().startswith(letter.casefold()) for word in words)
+    return str(value or "").strip().casefold().startswith(letter.casefold())
 
 
 def filter_queue(drafts, query="", status_filter="All", risk_filter="All", channel_filter="All"):
-    """Apply all filters locally to the same complete queue snapshot."""
+    """Apply search and filters to the complete queue snapshot."""
     q = (query or "").strip().casefold()
     results = []
+
     for draft in drafts:
         if status_filter != "All" and str(draft.get("status") or "").casefold() != status_filter.casefold():
             continue
+
         if risk_filter != "All" and str(draft.get("risk_status") or "").casefold() != risk_filter.casefold():
             continue
+
         if channel_filter != "All" and normalize_channel(draft.get("channel")) != normalize_channel(channel_filter):
             continue
-        fields = [
-            draft.get("recipient"), draft.get("deal_name"), draft.get("draft_message"),
-            draft.get("deal_id"), draft.get("conversation_id"), draft.get("channel"),
-            draft.get("risk_status"), draft.get("status"),
-        ]
+
+        recipient = str(draft.get("recipient") or "")
+        company = str(draft.get("deal_name") or "")
+
         if q:
             if len(q) == 1:
-                if not any(starts_with_letter(value, q) for value in fields):
+                # Single letters search only the beginning of names.
+                if not (
+                    starts_with_letter(recipient, q)
+                    or starts_with_letter(company, q)
+                ):
                     continue
             else:
-                searchable = " ".join(str(value or "") for value in fields).casefold()
+                # Longer searches include names, messages and IDs.
+                searchable_fields = [
+                    recipient,
+                    company,
+                    str(draft.get("draft_message") or ""),
+                    str(draft.get("deal_id") or ""),
+                    str(draft.get("conversation_id") or ""),
+                ]
+
+                searchable = " ".join(searchable_fields).casefold()
+
                 if q not in searchable:
-                    # A small typo-tolerance fallback, without hiding exact substring matches.
-                    tokens = re.findall(r"[a-z0-9-]+", searchable)
-                    from difflib import SequenceMatcher
-                    if not any(
-                        len(token) >= 3 and SequenceMatcher(None, q, token[:max(len(q), len(token))]).ratio() >= 0.78
-                        for token in tokens
-                    ):
-                        continue
+                    continue
+
         results.append(draft)
+
     return results
+
 
 
 def render_due_line(due_str, status):
