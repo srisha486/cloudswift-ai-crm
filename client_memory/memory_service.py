@@ -365,6 +365,7 @@ def ask_client_memory(
             f"[{c['conversation_id']} | Date: {c['conversation_date']} | Channel: {c['channel']}]\n{c['snippet']}"
             for c in chunks
         )
+        relational_ctx = get_client_relational_context(client_id=client_id, db_path=db_path)
         prompt = f"""
 You are CloudSwift's Cited Client Memory assistant.
 Answer the question about client "{client_name}" ({company_name}, ID: {client_id}) using ONLY the client records below (sorted oldest to newest).
@@ -383,6 +384,9 @@ STRICT RULES:
 
 Client Records (Chronological):
 {sources_text}
+
+Structured Relational Records (Deals / Tasks / Evidence):
+{relational_ctx}
 
 Question: {clean_q}
 """
@@ -419,3 +423,157 @@ Question: {clean_q}
         "data_source": source,
         "ai_mode": ai_mode,
     }
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def get_client_relational_context(client_id: str, db_path: Path | None = None) -> str:
+    """Load client-scoped deals, tasks, and extraction_evidence from SQLite."""
+    target_db = db_path or DEFAULT_DB_PATH
+    if not target_db.exists():
+        return ""
+
+    sections: list[str] = []
+    with closing(sqlite3.connect(target_db)) as conn:
+        conn.row_factory = sqlite3.Row
+        tables = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+
+        if "deals" in tables:
+            deal_cols = _table_columns(conn, "deals")
+            if "conversation_deals" in tables and "conversations" in tables:
+                rows = conn.execute(
+                    """
+                    SELECT DISTINCT d.*, cd.conversation_id
+                    FROM deals d
+                    JOIN conversation_deals cd ON d.deal_id = cd.deal_id
+                    JOIN conversations c ON cd.conversation_id = c.conversation_id
+                    WHERE c.client_id = ?
+                    """,
+                    (client_id,),
+                ).fetchall()
+            elif "client_id" in deal_cols:
+                rows = conn.execute("SELECT * FROM deals WHERE client_id = ?", (client_id,)).fetchall()
+            else:
+                rows = []
+            if rows:
+                lines = [
+                    "- " + ", ".join(f"{k}={v}" for k, v in dict(r).items() if v is not None)
+                    for r in rows[:15]
+                ]
+                sections.append("Deals:\n" + "\n".join(lines))
+
+        if "tasks" in tables:
+            task_cols = _table_columns(conn, "tasks")
+            if "client_id" in task_cols:
+                rows = conn.execute("SELECT * FROM tasks WHERE client_id = ?", (client_id,)).fetchall()
+            elif "conversations" in tables and "conversation_id" in task_cols:
+                rows = conn.execute(
+                    """
+                    SELECT t.* FROM tasks t
+                    JOIN conversations c ON t.conversation_id = c.conversation_id
+                    WHERE c.client_id = ?
+                    """,
+                    (client_id,),
+                ).fetchall()
+            else:
+                rows = []
+            if rows:
+                lines = [
+                    "- " + ", ".join(f"{k}={v}" for k, v in dict(r).items() if v is not None)
+                    for r in rows[:15]
+                ]
+                sections.append("Tasks / Follow-ups:\n" + "\n".join(lines))
+
+        if "extraction_evidence" in tables:
+            ev_cols = _table_columns(conn, "extraction_evidence")
+            if "client_id" in ev_cols:
+                rows = conn.execute(
+                    "SELECT * FROM extraction_evidence WHERE client_id = ?", (client_id,)
+                ).fetchall()
+            elif "conversations" in tables and "conversation_id" in ev_cols:
+                rows = conn.execute(
+                    """
+                    SELECT e.* FROM extraction_evidence e
+                    JOIN conversations c ON e.conversation_id = c.conversation_id
+                    WHERE c.client_id = ?
+                    """,
+                    (client_id,),
+                ).fetchall()
+            else:
+                rows = []
+            if rows:
+                lines = [
+                    "- " + ", ".join(f"{k}={v}" for k, v in dict(r).items() if v is not None)
+                    for r in rows[:20]
+                ]
+                sections.append("Extraction Evidence:\n" + "\n".join(lines))
+
+    return "\n\n".join(sections)
+
+
+def sync_from_paste_feed(
+    last_version: int = 0,
+    store: ClientMemoryStore | None = None,
+    db_path: Path | None = None,
+    state_file: Path | None = None,
+) -> dict[str, Any]:
+    """Incrementally sync ChromaDB using paste_sync.changes_after() without duplicates."""
+    from paste_sync import changes_after
+
+    target_db = db_path or DEFAULT_DB_PATH
+    state_path = state_file or (DATA_DIR / "paste_sync_state.json")
+
+    version = last_version
+    if version == 0 and state_path.exists():
+        try:
+            version = int(json.loads(state_path.read_text(encoding="utf-8")).get("last_version", 0))
+        except Exception:
+            version = 0
+
+    changes = changes_after(version=version, db_path=target_db)
+    if not changes:
+        return {"processed": 0, "last_version": version, "rebuilt": False}
+
+    mem_store = store or ClientMemoryStore()
+    needs_full_sync = any(ch.get("action") != "SAVED" for ch in changes)
+    if needs_full_sync:
+        sync_memory_index(store=mem_store, db_path=target_db, force_reset=False)
+    else:
+        clients, convs, _ = load_clients_and_conversations(db_path=target_db)
+        client_map = {c["client_id"]: c for c in clients}
+        conv_map = {str(c["conversation_id"]): c for c in convs}
+        for ch in changes:
+            conv_id = str(ch.get("conversation_id") or "")
+            conv = conv_map.get(conv_id)
+            if not conv:
+                continue
+            cinfo = client_map.get(conv["client_id"], {})
+            raw_text = conv.get("text") or conv.get("raw_text") or ""
+            conv_dt = conv.get("conversation_datetime") or ""
+            digest = compute_conversation_hash(
+                channel=conv["channel"],
+                conversation_datetime=conv_dt,
+                raw_text=raw_text,
+                client_id=conv["client_id"],
+                client_name=cinfo.get("full_name", ""),
+                company_name=cinfo.get("company_name", ""),
+            )
+            mem_store.upsert_conversation(
+                conversation_id=conv_id,
+                client_id=conv["client_id"],
+                channel=conv["channel"],
+                conversation_datetime=conv_dt,
+                raw_text=raw_text,
+                client_name=cinfo.get("full_name", ""),
+                company_name=cinfo.get("company_name", ""),
+                content_hash=digest,
+            )
+
+    new_version = max(int(ch["version"]) for ch in changes)
+    state_path.write_text(json.dumps({"last_version": new_version}), encoding="utf-8")
+    return {"processed": len(changes), "last_version": new_version, "rebuilt": needs_full_sync}

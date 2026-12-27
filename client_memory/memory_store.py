@@ -205,29 +205,63 @@ class ClientMemoryStore:
         top_k: int = 12,
     ) -> list[dict[str, Any]]:
         """Retrieve relevant conversation chunks strictly for client_id, sorted oldest->newest."""
-        existing = self._collection.get(where={"client_id": str(client_id)}, include=[])
-        total_for_client = len(existing.get("ids", []))
+        cid = str(client_id)
+        try:
+            existing = self._collection.get(where={"client_id": cid}, include=[])
+            total_for_client = len(existing.get("ids", []))
+        except Exception:
+            total_for_client = 0
+
         if total_for_client == 0:
-            return []
+            all_data = self._collection.get(include=["metadatas"])
+            all_metas = all_data.get("metadatas") or []
+            total_for_client = sum(
+                1 for m in all_metas if isinstance(m, dict) and str(m.get("client_id") or "") == cid
+            )
+            if total_for_client == 0:
+                return []
 
         n_results = min(top_k, total_for_client)
-        result = self._collection.query(
-            query_texts=[question],
-            n_results=n_results,
-            where={"client_id": str(client_id)},
-            include=["documents", "metadatas", "distances"],
-        )
 
-        docs = (result.get("documents") or [[]])[0]
-        metas = (result.get("metadatas") or [[]])[0]
-        distances = (result.get("distances") or [[]])[0]
+        try:
+            result = self._collection.query(
+                query_texts=[question],
+                n_results=n_results,
+                where={"client_id": cid},
+                include=["documents", "metadatas", "distances"],
+            )
+            docs = (result.get("documents") or [[]])[0]
+            metas = (result.get("metadatas") or [[]])[0]
+            distances = (result.get("distances") or [[]])[0]
+        except Exception as exc:
+            if "Error finding id" not in str(exc) and "Error executing plan" not in str(exc):
+                raise
+            collection_total = max(self._collection.count(), 1)
+            fallback_n = min(collection_total, max(top_k * 4, 32))
+            result = self._collection.query(
+                query_texts=[question],
+                n_results=fallback_n,
+                include=["documents", "metadatas", "distances"],
+            )
+            raw_docs = (result.get("documents") or [[]])[0]
+            raw_metas = (result.get("metadatas") or [[]])[0]
+            raw_dists = (result.get("distances") or [[]])[0]
+
+            docs, metas, distances = [], [], []
+            for doc, meta, dist in zip(raw_docs, raw_metas, raw_dists):
+                if isinstance(meta, dict) and str(meta.get("client_id") or "") == cid:
+                    docs.append(doc)
+                    metas.append(meta)
+                    distances.append(dist)
+                    if len(docs) >= n_results:
+                        break
 
         records: list[dict[str, Any]] = []
         for doc, meta, dist in zip(docs, metas, distances):
             records.append(
                 {
                     "conversation_id": meta.get("conversation_id", ""),
-                    "client_id": meta.get("client_id", client_id),
+                    "client_id": meta.get("client_id", cid),
                     "conversation_date": meta.get("conversation_date", "unknown"),
                     "conversation_datetime": meta.get("conversation_datetime", ""),
                     "channel": meta.get("channel", "unknown"),
@@ -236,7 +270,6 @@ class ClientMemoryStore:
                 }
             )
 
-        # Sort chronologically so Gemini can track original vs current budget and call order
         records.sort(
             key=lambda r: (
                 r.get("conversation_datetime") or r.get("conversation_date") or "",
@@ -244,7 +277,6 @@ class ClientMemoryStore:
             )
         )
         return records
-
     def reset(self) -> None:
         """Delete and recreate the ChromaDB collection cleanly."""
         try:
