@@ -117,6 +117,45 @@ st.markdown(
         margin-bottom: 4px;
     }
 
+    @media (prefers-color-scheme: dark) {
+        .stApp { background: #0b1120; color: #e2e8f0; }
+        [data-testid="stMetric"] { background: #111827; border-color: #1f2937; box-shadow: none; }
+        [data-testid="stMetricLabel"] { color: #94a3b8; }
+        [data-testid="stMetricValue"] { color: #f8fafc; }
+        .client-card { background: #111827; border-color: #1f2937; }
+        .client-card small { color: #94a3b8; }
+        .client-card strong { color: #f8fafc; }
+        [data-testid="stSidebar"] { background: #0f172a; border-right-color: #1f2937; }
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2 { color: #f8fafc; }
+        .sb-stat { background: #111827; border-color: #1f2937; }
+        .sb-stat small { color: #94a3b8; }
+        .sb-stat strong { color: #f8fafc; }
+        .msg-row { background: #111827; border-color: #1f2937; color: #e2e8f0; }
+        .msg-meta { color: #94a3b8; }
+        [data-testid="stHeading"],
+        [data-testid="stHeading"] *,
+        .stMarkdown h1, .stMarkdown h2, .stMarkdown h3, .stMarkdown h4,
+        .stApp label, .stApp [data-testid="stWidgetLabel"] p {
+            color: #f1f5f9 !important;
+        }
+        .answer-card { background: #111827; border-color: #1f2937; color: #f8fafc; }
+        [data-testid="stExpander"] details,
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpanderDetails"] { background: #111827; color: #e2e8f0; border-color: #1f2937; }
+        [data-testid="stHeading"] h2,
+        [data-testid="stHeading"] h3,
+        .stMarkdown h2,
+        .stMarkdown h3 { color: #f8fafc; }
+        [data-testid="stMetricLabel"] { font-size: 0.86rem; color: #cbd5e1; }
+        [data-testid="stMetricValue"] { font-size: 1.8rem; color: #f8fafc; }
+        [data-testid="stButton"] > button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; }
+        [data-testid="stButton"] > button:hover { background: #334155; border-color: #475569; }
+        .msg-meta { color: #94a3b8; }
+        .cs-wa { background: #052e16; color: #86efac; border-color: #166534; }
+        .cs-em { background: #172554; color: #93c5fd; border-color: #1e40af; }
+        .cs-call { background: #3b0764; color: #d8b4fe; border-color: #6b21a8; }
+    }
+
     /* Section & Button Styling */
     .section-title {
         font-size: 1.05rem;
@@ -162,7 +201,72 @@ st.markdown(
     @media (max-width: 768px) {
         .client-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    </style>
+    body[data-theme="dark"] .stApp,
+    .stApp[data-theme="dark"] {
+        background: #0b1120 !important;
+        color: #e2e8f0 !important;
+    }
+    .stApp[data-theme="dark"] .section-title,
+    .stApp[data-theme="dark"] h1,
+    .stApp[data-theme="dark"] h2,
+    .stApp[data-theme="dark"] h3,
+    .stApp[data-theme="dark"] label,
+    .stApp[data-theme="dark"] [data-testid="stWidgetLabel"] p,
+    .stApp[data-theme="dark"] [data-testid="stMetricLabel"],
+    .stApp[data-theme="dark"] [data-testid="stMetricValue"],
+    .stApp[data-theme="dark"] .client-card strong,
+    .stApp[data-theme="dark"] .msg-row,
+    .stApp[data-theme="dark"] .answer-card {
+        color: #f8fafc !important;
+    }
+    .stApp[data-theme="dark"] [data-testid="stMetric"],
+    .stApp[data-theme="dark"] .client-card,
+    .stApp[data-theme="dark"] .sb-stat,
+    .stApp[data-theme="dark"] .msg-row,
+    .stApp[data-theme="dark"] .answer-card {
+        background: #111827 !important;
+        border-color: #1f2937 !important;
+    }
+    .stApp[data-theme="dark"] [data-testid="stSidebar"] {
+        background: #0f172a !important;
+        border-right-color: #1f2937 !important;
+    }
+
+/* Theme-aware overrides for section headings, answers, and expanders */
+    @media (prefers-color-scheme: light) {
+        .section-title {
+            color: #172440 !important;
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+        }
+        .answer-card {
+            background: #f8fafc !important;
+            color: #0f172a !important;
+            border: 1px solid #cbd5e1 !important;
+            border-left: 4px solid #16a34a !important;
+        }
+        .answer-card * {
+            color: #0f172a !important;
+        }
+        [data-testid="stExpander"] summary,
+        [data-testid="stExpander"] summary *,
+        [data-testid="stExpander"] [data-testid="stExpanderDetails"],
+        [data-testid="stExpander"] [data-testid="stExpanderDetails"] * {
+            color: #1e293b !important;
+        }
+    }
+    @media (prefers-color-scheme: dark) {
+        .section-title {
+            color: #f8fafc !important;
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+        }
+</style>
+    """,
+    unsafe_allow_html=True,
+)
+st.markdown(
+    """
     <div class="cs-hero">
         <h1>Cited Client Memory</h1>
         <p>Source-cited answers from WhatsApp, Email, and Call Notes</p>
