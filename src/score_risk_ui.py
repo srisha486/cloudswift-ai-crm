@@ -21,7 +21,12 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from data_bridge import load_shared_records, update_score_risk_record
+from data_bridge import (
+    load_shared_records,
+    update_score_risk_record,
+    load_score_risk_overrides,
+    save_score_risk_override,
+)
 from src.score_and_risk import score_deal
 
 SYNTHETIC_DIR = ROOT_DIR / "data" / "synthetic"
@@ -687,11 +692,20 @@ def _load_initial_deals() -> tuple[list[dict[str, Any]], str]:
     raw_deals = list(merged.values()) if merged else shared_deals
     source_label = " + ".join(sources) if sources else "No records found"
 
+    shared_record_ids = {
+    str(rec.get("record_id") or rec.get("id") or "")
+    for rec in shared_deals
+}
+    overrides = load_score_risk_overrides()
+
     enriched: list[dict[str, Any]] = []
     for idx, deal in enumerate(raw_deals):
         if not isinstance(deal, dict):
             continue
         deal_id = str(deal.get("record_id") or deal.get("id") or f"DEAL-{idx + 1}")
+        inputs = dict(deal)
+        if deal_id not in shared_record_ids:
+            inputs.update(overrides.get(deal_id, {}))
         deal_name = str(
             deal.get("deal_name")
             or deal.get("title")
@@ -709,7 +723,7 @@ def _load_initial_deals() -> tuple[list[dict[str, Any]], str]:
                 deal_id=deal_id,
                 deal_name=deal_name,
                 company=company,
-                inputs=deal,
+                inputs=inputs,
             )
         )
     return enriched, source_label
@@ -1235,12 +1249,15 @@ def render(
                             updated_inputs,
                         )
 
-                        if not saved:
-                            st.error(
-                                "Shared record not found. "
-                                "Changes were not saved."
-                            )
-                            st.stop()
+                    else:
+                        saved = save_score_risk_override(
+                            selected["id"],
+                            updated_inputs,
+                        )
+
+                    if not saved:
+                        st.error("Changes were not saved.")
+                        st.stop()
 
                     updated_deal = _build_deal_record(
                         deal_id=selected["id"],
