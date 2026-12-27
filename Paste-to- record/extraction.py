@@ -243,7 +243,7 @@ def extract(row):
     from google import genai
     from google.genai.errors import APIError
 
-    key = (dotenv_values(ROOT / ".env").get("GOOGLE_API_KEY") or "").strip()
+    key = (dotenv_values(ROOT.parent / ".env").get("GOOGLE_API_KEY") or "").strip()
     if not key or not row.text.strip():
         raise ValueError("Missing API key or conversation text.")
 

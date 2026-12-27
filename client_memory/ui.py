@@ -23,6 +23,200 @@ from client_memory.memory_service import (
 from client_memory.memory_store import ClientMemoryStore
 
 st.set_page_config(page_title="Cited Client Memory", layout="wide")
+st.markdown(
+    """
+    <style>
+    header[data-testid="stHeader"], #MainMenu, footer { display: none; }
+    .stApp { background: #f5f7fb; color: #172440; }
+    .stApp [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 1.5rem; padding-bottom: 3rem; }
+
+    /* Hero Banner */
+    .cs-hero {
+        background: linear-gradient(135deg, #0f172a 0%, #312e81 55%, #5553ce 100%);
+        color: #ffffff;
+        padding: 1.5rem 1.85rem;
+        border-radius: 16px;
+        margin-bottom: 1.15rem;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    }
+    .cs-hero h1 { margin: 0 0 0.3rem 0; font-size: 1.75rem; font-weight: 750; letter-spacing: -0.02em; }
+    .cs-hero p { margin: 0; color: rgba(255, 255, 255, 0.88); font-size: 0.98rem; }
+
+    /* Channel Badges */
+    .cs-badges { display: flex; gap: 0.5rem; margin: 0.7rem 0 1.3rem 0; flex-wrap: wrap; }
+    .cs-badge { padding: 0.3rem 0.82rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; border: 1px solid transparent; }
+    .cs-wa { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .cs-em { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
+    .cs-call { background: #f3e8ff; color: #6b21a8; border-color: #e9d5ff; }
+
+    /* KPI Metric Cards */
+    [data-testid="stMetric"] {
+        background: #ffffff;
+        border: 1px solid #dce3ef;
+        border-radius: 14px;
+        padding: 14px 18px;
+        box-shadow: 0 4px 14px rgba(27, 51, 80, 0.04);
+    }
+    [data-testid="stMetricLabel"] { font-size: 0.78rem; color: #61718b; font-weight: 600; }
+    [data-testid="stMetricValue"] { font-size: 1.65rem; color: #172440; font-weight: 750; }
+
+    /* Client Info Grid */
+    .client-card {
+        background: #f9fbfe;
+        border: 1px solid #dce3ef;
+        border-radius: 14px;
+        padding: 14px 18px;
+        margin: 12px 0 14px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .client-card small { display: block; color: #61718b; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+    .client-card strong { color: #172440; font-size: 0.96rem; }
+
+    /* Sidebar Polish */
+    [data-testid="stSidebar"] {
+        background: #ffffff;
+        border-right: 1px solid #dce3ef;
+    }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2 {
+        font-size: 1.15rem;
+        font-weight: 750;
+        color: #172440;
+        margin-bottom: 0.5rem;
+    }
+    .sb-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin: 10px 0 14px;
+    }
+    .sb-stat {
+        background: #f5f7fb;
+        border: 1px solid #dce3ef;
+        border-radius: 12px;
+        padding: 10px 12px;
+    }
+    .sb-stat small { display: block; font-size: 0.7rem; color: #61718b; font-weight: 600; }
+    .sb-stat strong { font-size: 0.95rem; color: #172440; word-break: break-word; }
+
+    /* Raw Conversation Items */
+    .msg-row {
+        background: #ffffff;
+        border: 1px solid #e6ecf5;
+        border-left-width: 4px;
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+        font-size: 0.9rem;
+        color: #172440;
+    }
+    .msg-meta {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #61718b;
+        margin-bottom: 4px;
+    }
+
+    /* Section & Button Styling */
+    .section-title {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #172440;
+        margin: 0.1rem 0 0.65rem;
+    }
+    .answer-card {
+        background: #ffffff;
+        border: 1px solid #dce3ef;
+        border-left: 4px solid #16a34a;
+        border-radius: 12px;
+        padding: 15px 18px;
+        color: #172440;
+        line-height: 1.65;
+        box-shadow: 0 3px 10px rgba(27, 51, 80, 0.03);
+        margin-bottom: 0.75rem;
+    }
+    .stApp button[kind="primary"] {
+        background: #5553ce;
+        border: 1px solid #5553ce;
+        border-radius: 10px;
+        font-weight: 600;
+        padding: 0.55rem 1.35rem;
+        margin-top: 0.25rem;
+    }
+    .stApp button[kind="primary"]:hover { background: #4038b8; border-color: #4038b8; }
+    .stApp button[kind="secondary"] {
+        background: #ffffff;
+        border: 1px solid #dce3ef;
+        border-radius: 10px;
+        color: #172440;
+        font-weight: 500;
+        text-align: left;
+        min-height: 3.1rem;
+    }
+    .stApp button[kind="secondary"]:hover {
+        border-color: #5553ce;
+        color: #5553ce;
+        background: #f8f9ff;
+    }
+
+    @media (max-width: 768px) {
+        .client-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    </style>
+    <div class="cs-hero">
+        <h1>Cited Client Memory</h1>
+        <p>Source-cited answers from WhatsApp, Email, and Call Notes</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def resolve_client_role(client: dict, msgs: list[dict]) -> str:
+    """Resolve client role/designation from profile fields or conversation text."""
+    for key in (
+        "role",
+        "title",
+        "designation",
+        "job_title",
+        "position",
+        "contact_role",
+        "client_role",
+    ):
+        val = str(client.get(key) or "").strip()
+        if val and val.lower() not in {"none", "null", "n/a", "not listed"}:
+            return val
+
+    full_name = str(client.get("full_name") or "").strip()
+    escaped_name = re.escape(full_name) if full_name else ""
+
+    patterns: list[str] = []
+    if escaped_name:
+        patterns.extend(
+            [
+                rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
+                rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
+                rf"{escaped_name}\s*\(([^()\n|]+)\)",
+            ]
+        )
+    patterns.extend(
+        [
+            r"(?:Role|Title|Designation|Position)\s*:\s*([^,\n|]+)",
+            r"Contact:\s*[^,\n|]+\s*,\s*([A-Za-z][A-Za-z &/]+?)(?:\s*,\s*[^|\n]+|\s*\||$)",
+        ]
+    )
+
+    for m in msgs:
+        txt = str(m.get("text") or m.get("raw_text") or m.get("supporting_text") or "")
+        for pat in patterns:
+            match = re.search(pat, txt, re.IGNORECASE)
+            if match:
+                candidate = re.sub(r"\s+", " ", match.group(1)).strip(" .:-")
+                if candidate and len(candidate) <= 60 and candidate.lower() not in {"phone", "email", "notes"}:
+                    return candidate
+
+    return "Stakeholder"
 
 
 def _inject_theme_css(theme: str) -> None:
