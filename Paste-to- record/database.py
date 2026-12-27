@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 # 1. Database configuration
-DB_PATH = Path(__file__).resolve().parent / "data" / "cloudswift.db"
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "cloudswift.db"
 
 # 2. Database schema
 SCHEMA = """
