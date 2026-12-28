@@ -1,12 +1,14 @@
 ﻿"""FastAPI APIRouter for Cited Client Memory."""
 
 from typing import Any
+from functools import wraps
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from client_memory.memory_service import (
     ask_client_memory,
+    index_lock,
     get_gemini_model,
     has_live_gemini,
     load_clients_and_conversations,
@@ -19,6 +21,15 @@ router = APIRouter(prefix="/memory", tags=["Cited Client Memory"])
 _store: ClientMemoryStore | None = None
 
 
+def _serialized(func):
+    @wraps(func)
+    def guarded(*args, **kwargs):
+        with index_lock:
+            return func(*args, **kwargs)
+    return guarded
+
+
+@_serialized
 def get_store() -> ClientMemoryStore:
     global _store
     if _store is None:
@@ -51,6 +62,7 @@ class MemoryAskResponse(BaseModel):
 
 
 @router.get("/health")
+@_serialized
 def memory_health() -> dict[str, Any]:
     store = get_store()
     return {
@@ -91,6 +103,7 @@ def list_client_conversations(client_id: str) -> dict[str, Any]:
 
 
 @router.post("/sync")
+@_serialized
 def sync_memory(force_reset: bool = False) -> dict[str, Any]:
     store = get_store()
     paste_sync = sync_from_paste_feed(store=store)
@@ -126,6 +139,7 @@ def ask_memory(payload: MemoryAskRequest) -> dict[str, Any]:
 def query_memory_alias(payload: MemoryAskRequest) -> dict[str, Any]:
     return _run_ask(payload)
 @router.post("/index")
+@_serialized
 def rebuild_memory_index(reset: bool = False):
     return sync_memory_index(
         store=get_store(),

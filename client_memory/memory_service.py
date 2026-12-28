@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+from threading import RLock
 from typing import Any
 
 from dotenv import load_dotenv
@@ -18,6 +19,7 @@ from client_memory.memory_store import (
     compute_conversation_hash,
 )
 
+index_lock = RLock()
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
@@ -159,13 +161,21 @@ def sync_memory_index(
     db_path: Path | None = None,
     data_dir: Path | None = None,
     force_reset: bool = False,
+    *, sqlite_only: bool = False,
 ) -> dict[str, Any]:
     """Incrementally sync linked conversations into ChromaDB (add/update changed, remove stale)."""
     mem_store = store or ClientMemoryStore()
     if force_reset:
         mem_store.reset()
 
-    clients, convs, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
+    if sqlite_only:
+        target = db_path or DEFAULT_DB_PATH
+        if not target.is_file():
+            raise FileNotFoundError("Missing memory database")
+        clients, convs = _load_from_sqlite(target)
+        source = "sqlite"
+    else:
+        clients, convs, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
     existing_fingerprints = {} if force_reset else mem_store.get_indexed_fingerprints()
 
     desired_ids: set[str] = set()
@@ -314,11 +324,12 @@ def ask_client_memory(
     if client_id not in client_map:
         raise LookupError(f"Client '{client_id}' was not found.")
 
-    # Auto-sync whenever index is empty OR active source is live SQLite so new saves appear automatically
-    if mem_store.count() == 0 or source == "sqlite":
-        sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir)
+    with index_lock:
+        # Auto-sync whenever index is empty OR active source is live SQLite so new saves appear automatically
+        if mem_store.count() == 0 or source == "sqlite":
+            sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir)
 
-    chunks = mem_store.query_client(client_id=client_id, question=clean_q, top_k=top_k)
+        chunks = mem_store.query_client(client_id=client_id, question=clean_q, top_k=top_k)
     client_info = client_map[client_id]
     client_name = client_info.get("full_name") or client_id
     company_name = client_info.get("company_name") or ""
