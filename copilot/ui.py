@@ -7,10 +7,10 @@ st.title("Pipeline Copilot")
 st.caption("All numbers are queried from SQLite in read-only mode — never invented by the model.")
 
 samples = [
-    "What is the total amount by stage?",
-    "Which deals are flagged as High risk?",
-    "Which deals have no activity for 7 or more days?",
-    "What is the total pipeline value per owner?",
+    "What is the total current budget by stage?",
+    "Which deals have High risk_level?",
+    "Show me all open deals and their lead scores",
+    "What is the total budget per assigned_salesperson_id?",
 ]
 
 if "question" not in st.session_state:

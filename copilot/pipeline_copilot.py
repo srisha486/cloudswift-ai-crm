@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from google import genai
 from database import DB_PATH
 from copilot.sql_guard import run_readonly_query
+from copilot.db_loader import ensure_seeded
 
 load_dotenv()
 
@@ -74,6 +75,7 @@ Question: {question}
     if raw_sql.lower().startswith("sql"):
         raw_sql = raw_sql[3:].strip()
 
+    ensure_seeded(db_path)
     query_result = run_readonly_query(db_path, raw_sql)
 
     if not query_result["rows"]:
