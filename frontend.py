@@ -3,19 +3,30 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from urllib.parse import quote
 
-from contextlib import closing
-from pathlib import Path
-import sqlite3
 import base64
 import re
 import requests
 import streamlit as st
 
+from cloudswift_api import (
+    ReceiptUnavailable, backend_ready, fetch_receipt, get_api_url, post_ingestion,
+)
+
 st.set_page_config(page_title="Paste-to-Record · CloudSwift", layout="wide", initial_sidebar_state="collapsed")
-API = "http://127.0.0.1:8000"
+try:
+    API = get_api_url()
+except ValueError as exc:
+    st.error(str(exc))
+    st.stop()
 IST = timezone(timedelta(hours=5, minutes=30))
 state = st.session_state
 state.setdefault("pending", None)
+# Do not send a pending decision or verify a receipt on a different server.
+previous_api = state.get("paste_api_base", API)
+if previous_api != API and (state.pending or "receipt_id" in state):
+    st.error("Backend URL changed during an active review or receipt. Restore the previous URL to verify the record before opening a new session.")
+    st.stop()
+state.paste_api_base = API
 state.setdefault("message", "")
 state.setdefault("channel", "WhatsApp")
 now = datetime.now(IST)
@@ -155,53 +166,59 @@ def review_errors(preview, new_client):
             yield f"Follow-up {i} has no clear deal. Check its placement in the source."
 
 def receipt(key):
-    """Check the result through a read-only connection to this project's SQLite file."""
-    from database import DB_PATH
-    uri = Path(DB_PATH).resolve().as_uri() + "?mode=ro"
     try:
-        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db:
-            row = db.execute("""
-                SELECT c.client_id, p.full_name,
-                  (SELECT count(*) FROM conversation_deals d
-                   WHERE d.conversation_id=c.conversation_id AND d.client_id=c.client_id),
-                  (SELECT count(*) FROM tasks t
-                   WHERE t.conversation_id=c.conversation_id AND t.client_id=c.client_id)
-                FROM conversations c JOIN clients p ON c.client_id=p.client_id
-                WHERE c.conversation_id=? AND c.state='LINKED'
-            """,(key,)).fetchone()
-    except sqlite3.Error:
+        return fetch_receipt(API, key)
+    except ReceiptUnavailable:
         return None
-    return row
+
 
 def connected():
-    try:
-        return requests.get(API + "/health", timeout=2).json().get("status") == "ready"
-    except (requests.RequestException, ValueError, AttributeError):
-        return False
+    return backend_ready(API)
+
 
 def submit(path, payload):
+    status = None
+    uncertain = False
     try:
-        response = requests.post(API + "/api/v1/ingestions" + path, json=payload, timeout=(4, 300))
-        if response.ok:
+        response = post_ingestion(API, path, payload, read_timeout=300)
+        status = response.status_code
+        if status == 200:
             data = response.json()
             if isinstance(data, dict):
                 return data
-        if response.status_code == 404 and path and receipt(state.pending["ingest_id"]):
-            return {"state":"SAVED"}
-        if response.status_code == 404 and path:
-            finish("info", "Preview expired or already handled. Check the record before retrying.")
-        messages = {
-            404: "The preview expired or was already handled. Check the record and extract again.",
-            409: "The match changed or needs review. Check your selection or extract again.",
-            422: "Check the conversation, timestamp and required review fields.",
-            503: "Service temporarily unavailable. Check the API terminal and retry later.",
-        }
-        st.error(messages.get(response.status_code, f"API error {response.status_code}. Check the server terminal."))
+            uncertain = True
     except (requests.RequestException, ValueError):
-        if path and receipt(state.pending["ingest_id"]):
-            return {"state":"SAVED"}
+        uncertain = True
+
+    # A decision may have committed before its HTTP response was lost.
+    # Only a receipt from this same backend can confirm a saved record.
+    if path and (uncertain or status == 404 or (status is not None and status >= 500)):
+        key = state.pending["ingest_id"]
+        try:
+            stored = fetch_receipt(API, key)
+        except ReceiptUnavailable:
+            st.error("Could not verify the decision on the backend. Keep this review open and check the server before retrying.")
+            return {}
+        if stored is not None:
+            return {"state": "SAVED", "conversation_id": key}
+        if status == 404:
+            finish("info", "Preview expired or already handled. No saved receipt was found. Check the record before retrying.")
+            return {}
+
+    if uncertain:
         st.error("Could not confirm the result. Check the FastAPI server and saved records before retrying.")
+        return {}
+    messages = {
+        401: "Authentication required. Check the backend access configuration.",
+        403: "Access denied. Check your backend permissions.",
+        404: "The preview expired or was already handled. Check the record and extract again.",
+        409: "The match changed or needs review. Check your selection or extract again.",
+        422: "Check the conversation, timestamp and required review fields.",
+        503: "Service temporarily unavailable. Check the API terminal and retry later.",
+    }
+    st.error(messages.get(status, f"API error {status}. Check the server terminal."))
     return {}
+
 
 def clear_form():
     state.message = ""
@@ -393,18 +410,18 @@ if "receipt_id" in state:
     stored = receipt(saved_id)
     if stored:
         cid, name, links, count = stored
-        st.success(f"Saved and verified in SQLite · {links} linked deal(s) · {count} follow-up task(s)")
+        st.success(f"Saved and verified by backend · {links} linked deal(s) · {count} follow-up task(s)")
         section("Saved record", {"Client":name,"Client ID":cid,"Conversation ID":saved_id})
     else:
-        st.warning("The API reported a save, but this project could not verify the ID in SQLite. Check the running API folder before retrying.")
+        st.warning("The API reported a save, but the backend receipt could not be verified. Check the connection and verify this ID before retrying.")
         st.code(saved_id)
-        if st.button("Check SQLite again"):
+        if st.button("Check saved record again"):
             st.rerun()
 if "notice" in state:
     kind, notice = state.pop("notice")
     getattr(st,kind)(notice)
 if not online:
-    st.warning("Start FastAPI on port 8000, then refresh the connection.")
+    st.warning("Check that the configured FastAPI backend is running, then refresh the connection.")
     if st.button("Reconnect"):
         st.rerun()
 
