@@ -1,3 +1,4 @@
+from pathlib import Path
 import json
 import os
 import re
@@ -8,12 +9,17 @@ from difflib import SequenceMatcher
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
 
-
 def _resolve_db_path():
-    """Use the CloudSwift CRM shared database unless explicitly overridden."""
+    """Use the shared database in the data folder."""
     env_path = os.environ.get("CLOUDSWIFT_DB_PATH", "").strip()
+
     if env_path:
-        return env_path if os.path.isabs(env_path) else os.path.join(PROJECT_ROOT, env_path)
+        return (
+            env_path
+            if os.path.isabs(env_path)
+            else os.path.join(PROJECT_ROOT, env_path)
+        )
+
     return os.path.join(PROJECT_ROOT, "data", "cloudswift.db")
 
 
