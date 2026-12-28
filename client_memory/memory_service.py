@@ -24,7 +24,7 @@ load_dotenv(ROOT_DIR / ".env")
 DEFAULT_DB_PATH = ROOT_DIR / "data" / "cloudswift.db"
 DATA_DIR = ROOT_DIR / "data"
 SAMPLE_SEED_PATH = Path(__file__).resolve().parent / "sample_seed.json"
-FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+from gemini_service import generate, model_names
 NOT_FOUND_TEXT = "Not found in client records."
 
 
@@ -38,7 +38,7 @@ def has_live_gemini() -> bool:
 
 
 def get_gemini_model() -> str:
-    return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    return model_names()[0]
 
 
 def _load_from_sqlite(db_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -223,34 +223,9 @@ def sync_memory_index(
 
 
 def _call_gemini_with_retry(prompt: str) -> str:
-    client = genai.Client(api_key=_get_gemini_key())
-    candidates = list(dict.fromkeys([get_gemini_model(), *FALLBACK_GEMINI_MODELS]))
-    config = types.GenerateContentConfig(temperature=0.1)
-    last_exc: Exception | None = None
-
-    for model_name in candidates:
-        for attempt in range(2):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=config,
-                )
-                return (response.text or "").strip()
-            except Exception as exc:
-                last_exc = exc
-                msg = str(exc)
-                if any(
-                    code in msg
-                    for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED")
-                ):
-                    time.sleep(1.0 * (attempt + 1))
-                    continue
-                if "404" in msg or "NOT_FOUND" in msg:
-                    break
-                raise
-    assert last_exc is not None
-    raise last_exc
+    with genai.Client(api_key=_get_gemini_key()) as client:
+        config = types.GenerateContentConfig(temperature=0.1)
+        return generate(client, contents=prompt, config=config).text.strip()
 
 
 def _fallback_cited_answer(
