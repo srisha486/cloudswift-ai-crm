@@ -1,24 +1,52 @@
 import os
-from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
+from database import DB_PATH
 from copilot.sql_guard import run_readonly_query
 
 load_dotenv()
 
-DEFAULT_DB_PATH = str(Path(__file__).resolve().parent / "demo_pipeline.db")
+DEFAULT_DB_PATH = str(DB_PATH)
 
 SCHEMA_TEXT = """
-Table deals(
-    id INTEGER,
-    deal_name TEXT,
-    stage TEXT,
-    amount REAL,
-    lead_score INTEGER,
-    risk_flag TEXT,
-    owner TEXT,
-    days_since_activity INTEGER
+Table clients (
+    client_id TEXT PRIMARY KEY,
+    full_name TEXT,
+    company_name TEXT,
+    job_title TEXT,
+    city TEXT,
+    industry TEXT,
+    assigned_salesperson_id TEXT
 )
+
+Table deals (
+    deal_id TEXT PRIMARY KEY,
+    client_id TEXT, -- FK to clients.client_id
+    title TEXT,
+    stage TEXT,
+    status TEXT, -- 'OPEN', 'WON', 'LOST'
+    original_budget_inr INTEGER,
+    current_budget_inr INTEGER,
+    budget_status TEXT, -- 'CONFIRMED', 'TENTATIVE', 'UNKNOWN'
+    deadline TEXT
+)
+
+Table deal_scores (
+    deal_id TEXT PRIMARY KEY, -- FK to deals.deal_id
+    conversation_id TEXT,
+    lead_score INTEGER, -- 0 to 100
+    lead_tier TEXT,
+    risk_level TEXT,
+    explanation TEXT,
+    inputs_json TEXT,
+    result_json TEXT,
+    scored_at TEXT
+)
+
+Relationships:
+- Join deals to clients using: deals.client_id = clients.client_id
+- Join deals to deal_scores using: LEFT JOIN deal_scores ON deals.deal_id = deal_scores.deal_id
+  (Use LEFT JOIN so newly saved deals without a score yet still appear.)
 """
 
 
@@ -32,7 +60,8 @@ Schema:
 
 Rules:
 - Return ONLY a single SQLite SELECT query. No markdown, no backticks, no explanation.
-- Use exact column names from the schema.
+- Use exact table and column names from the schema.
+- Use LEFT JOIN when joining deals with deal_scores so unscored deals are included.
 - If the question cannot be answered from the schema, return: SELECT 'UNSUPPORTED' AS status;
 
 Question: {question}
