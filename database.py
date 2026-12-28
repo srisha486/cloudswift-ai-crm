@@ -86,6 +86,17 @@ CREATE TABLE conversation_deals (
     FOREIGN KEY (deal_id,client_id) REFERENCES deals(deal_id,client_id)
 );
 
+CREATE TABLE deal_scores (
+        deal_id TEXT PRIMARY KEY NOT NULL REFERENCES deals(deal_id),
+        conversation_id TEXT NOT NULL,
+        lead_score INTEGER NOT NULL CHECK(lead_score BETWEEN 0 AND 100),
+        lead_tier TEXT NOT NULL, risk_level TEXT NOT NULL,
+        explanation TEXT NOT NULL, inputs_json TEXT NOT NULL,
+        result_json TEXT NOT NULL, scored_at TEXT NOT NULL,
+        FOREIGN KEY(conversation_id,deal_id)
+            REFERENCES conversation_deals(conversation_id,deal_id)
+    );
+
 CREATE INDEX conversations_by_deal ON conversation_deals(deal_id);
 
 CREATE TABLE tasks (

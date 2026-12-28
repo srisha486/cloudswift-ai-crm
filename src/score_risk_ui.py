@@ -1,14 +1,7 @@
-"""Score & Risk module for CloudSwift AI-Native CRM.
-
-Reads deal records from the common synthetic dataset under data/synthetic/
-(expected_extractions.json + raw_conversations.json) and merges any
-records from data_bridge.load_shared_records(), scoring every deal with
-src.score_and_risk.score_deal().
-"""
+"""Score & Risk module for live relational CRM deals."""
 
 from __future__ import annotations
 
-import json
 import sys
 from html import escape
 from pathlib import Path
@@ -21,17 +14,12 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from data_bridge import (
-    load_shared_records,
-    update_score_risk_record,
-    load_score_risk_overrides,
-    save_score_risk_override,
-)
 from src.score_and_risk import score_deal
-
-SYNTHETIC_DIR = ROOT_DIR / "data" / "synthetic"
-EXPECTED_EXTRACTIONS_PATH = SYNTHETIC_DIR / "expected_extractions.json"
-RAW_CONVERSATIONS_PATH = SYNTHETIC_DIR / "raw_conversations.json"
+from src.score_risk_data import (
+    MANUAL_INDICATOR_FIELDS,
+    load_score_risk_records,
+    save_score_result,
+)
 
 STAGES = [
     "Discovery",
@@ -449,158 +437,6 @@ def _map_sentiment(value: Any) -> str:
     return "Neutral"
 
 
-def _has_non_empty(val: Any) -> bool:
-    if isinstance(val, list):
-        return len(val) > 0
-    if isinstance(val, dict):
-        return len(val) > 0
-    return bool(val)
-
-
-def _load_common_synthetic_records() -> list[dict[str, Any]]:
-    if not EXPECTED_EXTRACTIONS_PATH.exists():
-        return []
-
-    try:
-        expected_doc = json.loads(EXPECTED_EXTRACTIONS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-
-    extractions = expected_doc.get("extractions") if isinstance(expected_doc, dict) else []
-    if not isinstance(extractions, list):
-        return []
-
-    raw_by_conv: dict[str, dict[str, Any]] = {}
-    if RAW_CONVERSATIONS_PATH.exists():
-        try:
-            raw_doc = json.loads(RAW_CONVERSATIONS_PATH.read_text(encoding="utf-8"))
-            convs = raw_doc.get("conversations") if isinstance(raw_doc, dict) else []
-            if isinstance(convs, list):
-                for c in convs:
-                    if isinstance(c, dict) and c.get("conversation_id"):
-                        raw_by_conv[str(c["conversation_id"])] = c
-        except (OSError, ValueError):
-            raw_by_conv = {}
-
-    records: list[dict[str, Any]] = []
-    for idx, item in enumerate(extractions):
-        if not isinstance(item, dict):
-            continue
-
-        conv_id = str(
-            item.get("conversation_id")
-            or item.get("extraction_id")
-            or f"CONV-{idx + 1}"
-        )
-        raw_conv = raw_by_conv.get(conv_id, {})
-
-        contact = item.get("contact") if isinstance(item.get("contact"), dict) else {}
-        company = (
-            contact.get("company_name")
-            or contact.get("full_name")
-            or item.get("expected_client_id")
-            or "Unknown Client"
-        )
-
-        sentiment = _map_sentiment(item.get("sentiment"))
-        stage = _map_stage_signal(item.get("stage_signal"))
-        channel = str(raw_conv.get("channel") or "Synthetic")
-        recorded_at = str(raw_conv.get("conversation_datetime") or "")
-        raw_text = str(raw_conv.get("text") or "")
-
-        flags_raw = item.get("risk_flags_detected")
-        flag_tokens = " ".join(
-            str(f).lower() for f in (flags_raw if isinstance(flags_raw, list) else [])
-        )
-
-        has_competitor = _has_non_empty(item.get("competitors")) or ("competitor" in flag_tokens)
-        has_budget_obj = _has_non_empty(item.get("objections")) or ("budget" in flag_tokens)
-        has_delayed = ("delay" in flag_tokens) or ("stall" in flag_tokens)
-        has_missed_fu = ("follow" in flag_tokens) or ("overdue" in flag_tokens)
-        has_urgent = ("urgent" in flag_tokens)
-
-        tasks = item.get("tasks") if isinstance(item.get("tasks"), list) else []
-        summary = "; ".join(
-            str(t.get("description") or t.get("title") or t.get("source_text") or "")
-            for t in tasks
-            if isinstance(t, dict)
-        )
-
-        deals = item.get("deals") if isinstance(item.get("deals"), list) else []
-        if not deals:
-            reqs = item.get("requirements") or []
-            desc = str(reqs[0]) if reqs else f"{company} Inquiry"
-            deals = [
-                {
-                    "deal_id": conv_id,
-                    "description": desc,
-                    "budget_inr": 0,
-                    "budget_certainty": "UNKNOWN",
-                    "stage_signal": stage,
-                }
-            ]
-
-        for d_idx, deal in enumerate(deals, 1):
-            if not isinstance(deal, dict):
-                continue
-
-            deal_code = str(deal.get("deal_id") or f"{conv_id}-D{d_idx}")
-            reqs = deal.get("requirements") or item.get("requirements") or []
-            req_text = ", ".join(str(r) for r in reqs[:2]) if isinstance(reqs, list) else ""
-            deal_name = str(
-                deal.get("description")
-                or deal.get("title")
-                or deal.get("deal_name")
-                or req_text
-                or f"{company} ({deal_code})"
-            )
-
-            budget_raw = deal.get("budget_inr", deal.get("value", 0))
-            try:
-                budget_val = float(budget_raw or 0)
-            except (TypeError, ValueError):
-                budget_val = 0.0
-
-            certainty = str(deal.get("budget_certainty") or "").strip().upper()
-            if certainty in BUDGET_STATUSES:
-                budget_status = certainty
-            elif budget_val > 0:
-                budget_status = "CONFIRMED"
-            else:
-                budget_status = "UNKNOWN"
-
-            deal_stage = _map_stage_signal(deal.get("stage_signal") or deal.get("stage") or stage)
-
-            records.append(
-                {
-                    "record_id": f"{conv_id}:{deal_code}",
-                    "deal_name": deal_name,
-                    "company": str(company),
-                    "channel": channel,
-                    "stage": deal_stage,
-                    "value": budget_val,
-                    "sentiment": sentiment,
-                    "budget_status": budget_status,
-                    "urgent": bool(deal.get("urgent") or has_urgent),
-                    "delayed": bool(deal.get("delayed") or has_delayed),
-                    "competitor": bool(deal.get("competitors") or has_competitor),
-                    "budget_objection": bool(deal.get("objections") or has_budget_obj),
-                    "missed_followup": bool(deal.get("missed_followup") or has_missed_fu),
-                    "summary": summary,
-                    "raw_text": raw_text,
-                    "recorded_at": recorded_at,
-                    "outcome": (
-                        deal.get("outcome")
-                        or deal.get("deal_outcome")
-                        or item.get("outcome")
-                        or item.get("deal_outcome")
-                        or ""
-                    ),
-                }
-            )
-
-    return records
-
 def _normalise_outcome(value: Any, stage: str) -> str:
     """Return an explicit deal outcome without guessing."""
 
@@ -669,64 +505,26 @@ def _build_deal_record(
 
 
 def _load_initial_deals() -> tuple[list[dict[str, Any]], str]:
-    synthetic_deals = _load_common_synthetic_records()
-    shared_deals = load_shared_records()
-
-    merged: dict[str, dict[str, Any]] = {}
-    sources: list[str] = []
-
-    for rec in synthetic_deals:
-        rid = str(rec.get("record_id") or rec.get("id") or "")
-        if rid:
-            merged[rid] = rec
-    if synthetic_deals:
-        sources.append(f"data/synthetic/expected_extractions.json ({len(synthetic_deals)})")
-
-    for rec in shared_deals:
-        rid = str(rec.get("record_id") or rec.get("id") or "")
-        if rid:
-            merged[rid] = rec
-    if shared_deals:
-        sources.append(f"data_bridge.load_shared_records() ({len(shared_deals)})")
-
-    raw_deals = list(merged.values()) if merged else shared_deals
-    source_label = " + ".join(sources) if sources else "No records found"
-
-    shared_record_ids = {
-    str(rec.get("record_id") or rec.get("id") or "")
-    for rec in shared_deals
-}
-    overrides = load_score_risk_overrides()
-
+    raw_deals = load_score_risk_records()
     enriched: list[dict[str, Any]] = []
-    for idx, deal in enumerate(raw_deals):
-        if not isinstance(deal, dict):
-            continue
-        deal_id = str(deal.get("record_id") or deal.get("id") or f"DEAL-{idx + 1}")
-        inputs = dict(deal)
-        if deal_id not in shared_record_ids:
-            inputs.update(overrides.get(deal_id, {}))
-        deal_name = str(
-            deal.get("deal_name")
-            or deal.get("title")
-            or deal.get("name")
-            or f"Deal {idx + 1}"
+    for deal in raw_deals:
+        deal_id = str(deal["deal_id"])
+        inputs = deal["score_inputs"]
+        score_result = score_deal(inputs)
+        enriched.append(_build_deal_record(
+            deal_id=deal_id,
+            deal_name=deal["deal_name"],
+            company=deal["company"],
+            inputs={**inputs, "outcome": deal["outcome"]},
+        ))
+        save_score_result(
+            deal_id=deal_id,
+            conversation_id=deal["conversation_id"],
+            inputs=inputs,
+            result=score_result,
+            manual_overrides=deal["manual_overrides"],
         )
-        company = str(
-            deal.get("company")
-            or deal.get("client")
-            or deal.get("account")
-            or "Unknown Client"
-        )
-        enriched.append(
-            _build_deal_record(
-                deal_id=deal_id,
-                deal_name=deal_name,
-                company=company,
-                inputs=inputs,
-            )
-        )
-    return enriched, source_label
+    return enriched, f"cloudswift.db ({len(enriched)} deals)"
 
 
 
@@ -972,7 +770,7 @@ def render(
     try:
         latest_deals, source_label = _load_initial_deals()
     except Exception as error:
-        st.error("Could not load records from the common dataset.")
+        st.error("Could not load live deals from cloudswift.db.")
         st.caption(f"Technical details: {error}")
         return
 
@@ -1002,7 +800,7 @@ def render(
     )
 
     if not active_deals:
-        st.info("No deals found in the common dataset. Click Refresh Records after updating.")
+        st.info("No linked deals were found in cloudswift.db. Click Refresh Records after adding records.")
         if st.button("🔄 Refresh Records", key="sr_refresh_empty"):
             st.session_state.pop("sr_deals", None)
             st.session_state.pop("sr_edited_ids", None)
@@ -1238,32 +1036,23 @@ def render(
                 }
 
                 try:
-                    shared_record_ids = {
-                        str(rec.get("record_id") or rec.get("id") or "")
-                        for rec in load_shared_records()
-                    }
-
-                    if selected["id"] in shared_record_ids:
-                        saved = update_score_risk_record(
-                            selected["id"],
-                            updated_inputs,
-                        )
-
-                    else:
-                        saved = save_score_risk_override(
-                            selected["id"],
-                            updated_inputs,
-                        )
-
-                    if not saved:
-                        st.error("Changes were not saved.")
-                        st.stop()
-
                     updated_deal = _build_deal_record(
                         deal_id=selected["id"],
                         deal_name=selected["deal_name"],
                         company=selected["company"],
                         inputs=updated_inputs,
+                    )
+                    source_record = next(
+                        item for item in load_score_risk_records()
+                        if item["deal_id"] == selected["id"]
+                    )
+                    save_score_result(
+                        deal_id=selected["id"],
+                        conversation_id=source_record["conversation_id"],
+                        inputs=updated_inputs,
+                        result=score_deal(updated_inputs),
+                        manual_overrides=list(MANUAL_INDICATOR_FIELDS),
+                        persist_deal_fields=True,
                     )
 
                     st.session_state.sr_deals[real_idx] = updated_deal
