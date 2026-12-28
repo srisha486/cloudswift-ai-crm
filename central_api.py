@@ -116,6 +116,8 @@ def build():
     for folder in ("src","score_and_risk","approval_queue"):
         if (ROOT/folder/"router.py").is_file():
             app.include_router(import_module(folder+".router").router)
+    from live_sync import install
+    install(app, TARGET)
     seen=set()
     for route in app.routes:
         for method in getattr(route,"methods",()) or ():
@@ -124,7 +126,7 @@ def build():
                 raise RuntimeError("Duplicate route: "+str(key))
             seen.add(key)
     for path in ("/scores","/approvals"):
-        if ("GET",path) not in seen:
+        if "get" not in app.openapi()["paths"].get(path, {}):
             print("Pending router:",path)
     return app
 
