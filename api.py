@@ -6,7 +6,7 @@ from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from database import get_connection
@@ -49,6 +49,46 @@ def health():
     with closing(get_connection()) as db:
         db.execute("SELECT 1 FROM conversations LIMIT 1")
     return {"status": "ready"}
+
+
+class IngestionReceipt(BaseModel):
+    state: Literal["SAVED"]
+    conversation_id: str
+    client_id: str
+    client_name: str | None
+    linked_deals: int = Field(ge=0)
+    follow_up_tasks: int = Field(ge=0)
+
+
+@app.get("/api/v1/ingestions/{conversation_id}/receipt", response_model=IngestionReceipt)
+def ingestion_receipt(conversation_id: str, response: Response):
+    """Verify a committed, linked conversation using the backend database."""
+    headers = {"Cache-Control": "no-store"}
+    try:
+        with closing(get_connection()) as db:
+            db.execute("PRAGMA query_only=ON")
+            row = db.execute("""
+                SELECT c.client_id, p.full_name,
+                  (SELECT count(*) FROM conversation_deals d
+                   WHERE d.conversation_id=c.conversation_id AND d.client_id=c.client_id),
+                  (SELECT count(*) FROM tasks t
+                   WHERE t.conversation_id=c.conversation_id AND t.client_id=c.client_id)
+                FROM conversations c JOIN clients p ON c.client_id=p.client_id
+                WHERE c.conversation_id=? AND c.state='LINKED'
+            """, (conversation_id,)).fetchone()
+    except sqlite3.Error:
+        raise HTTPException(503, "Receipt database unavailable.", headers=headers) from None
+    if row is None:
+        raise HTTPException(404, "Saved conversation not found.", headers=headers)
+    response.headers["Cache-Control"] = "no-store"
+    return IngestionReceipt(
+        state="SAVED",
+        conversation_id=conversation_id,
+        client_id=row[0],
+        client_name=row[1],
+        linked_deals=row[2],
+        follow_up_tasks=row[3],
+    )
 
 
 @app.post("/api/v1/ingestions")
