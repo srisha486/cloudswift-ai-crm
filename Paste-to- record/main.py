@@ -277,6 +277,32 @@ def sync_deal_to_crm_records(db, row, contact, deal, deal_id):
 
     db.execute(
         """
+        CREATE TABLE IF NOT EXISTS crm_records (
+            record_id TEXT PRIMARY KEY,
+            deal_name TEXT NOT NULL,
+            company TEXT NOT NULL,
+            channel TEXT DEFAULT 'Call Notes',
+            stage TEXT DEFAULT 'Discovery',
+            value REAL DEFAULT 0,
+            sentiment TEXT DEFAULT 'Neutral',
+            budget_status TEXT DEFAULT 'UNKNOWN',
+            urgent INTEGER DEFAULT 0,
+            delayed INTEGER DEFAULT 0,
+            competitor INTEGER DEFAULT 0,
+            budget_objection INTEGER DEFAULT 0,
+            missed_followup INTEGER DEFAULT 0,
+            summary TEXT DEFAULT '',
+            raw_text TEXT DEFAULT '',
+            recorded_at TEXT NOT NULL,
+            approval_status TEXT DEFAULT 'pending',
+            draft_followup TEXT DEFAULT '',
+            payload_json TEXT NOT NULL
+        )
+        """
+    )
+
+    db.execute(
+        """
         INSERT INTO crm_records (
             record_id, deal_name, company, channel, stage, value,
             sentiment, budget_status, urgent, delayed, competitor,
@@ -407,7 +433,7 @@ def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None)
             for field in ("requirements", "objections", "competitors"):
                 for quote in d[field]:
                     evidence(field, quote, quote, did)
-                    sync_deal_to_crm_records(db, row, contact, d, did)
+            sync_deal_to_crm_records(db, row, contact, d, did)
         for t in data["tasks"]:
             did = existing["deal_id"] if existing else deals.get(t["deal_number"])
             if deals and not did:
@@ -420,6 +446,8 @@ def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None)
                 VALUES(?,?,?,?,?,?,?,?,?)""", (tid, conv, cid, did, source, t["owner"], source, due, confidence))
             evidence("task", source, source, task=tid)
             evidence("due_date", due, t["due_phrase"], task=tid)
+        from paste_sync import publish_save
+        publish_save(db, conv, cid)
     summary = "Linked existing deal" if existing else f"New deals: {len(deals)}"
     if client_only:
         summary = "Linked client without a deal"

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 import client_memory.api as api_mod
+import client_memory.memory_service as memory_service
 from client_memory.memory_service import (
     NOT_FOUND_TEXT,
     ask_client_memory,
@@ -132,6 +133,14 @@ def test_integrates_with_team_sqlite_database(tmp_path: Path, monkeypatch: pytes
 
 def test_fastapi_memory_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("GEMINI_API_KEY", "")
+
+    # Isolate this API test from the developer's real shared database.
+    missing_db = tmp_path / "missing_api.db"
+    empty_data = tmp_path / "empty_api_data"
+    empty_data.mkdir()
+    monkeypatch.setattr(memory_service, "DEFAULT_DB_PATH", missing_db)
+    monkeypatch.setattr(memory_service, "DATA_DIR", empty_data)
+
     test_store = ClientMemoryStore(persist_dir=tmp_path / "api_chroma")
     monkeypatch.setattr(api_mod, "_store", test_store)
     sync_memory_index(store=test_store, force_reset=True)

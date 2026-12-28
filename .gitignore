@@ -10,6 +10,7 @@ data/cloudswift_backup/
 __pycache__/
 *.py[cod]
 .venv/
+.venv312/
 venv/
 
 # Databases & Pipeline Copilot
@@ -18,6 +19,9 @@ venv/
 *.sqlite
 *.sqlite3
 copilot/demo_pipeline.db
+
+# Approval Queue
+approval_queue/demo_approvals.db
 
 # Backups, temp files & agent/editor folders
 *.bak
@@ -30,13 +34,8 @@ copilot/demo_pipeline.db
 # OS clutter
 .DS_Store
 Thumbs.db
-# Approval Queue
-*.db
-*.db-*
-*.sqlite
-*.sqlite3
-approval_queue/demo_approvals.db
 
-# Python virtual environments
-.venv312/
-.venv/
+# Paste-to-Record generated/local files
+extraction_before_gemini_fallback.py
+fix_followup.py
+update_deal_review.py
