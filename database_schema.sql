@@ -150,3 +150,16 @@ WHEN NOT EXISTS (SELECT 1 FROM conversations WHERE conversation_id=NEW.conversat
 BEGIN
     SELECT RAISE(ABORT,'Task quote not found in source');
 END;
+-- Paste-to-Record change feed
+CREATE TABLE paste_changes (
+    version INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    conversation_id TEXT,
+    client_id TEXT,
+    details TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX paste_once
+ON paste_changes(conversation_id)
+WHERE action='SAVED';
