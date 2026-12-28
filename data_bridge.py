@@ -398,3 +398,114 @@ def update_score_risk_record(
     )
 
     return True
+
+
+def load_score_risk_overrides() -> dict[str, dict[str, Any]]:
+    """Load persisted Score & Risk edits for synthetic records."""
+
+    conn = _connect()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS score_risk_overrides (
+                record_id TEXT PRIMARY KEY,
+                updates_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+        rows = conn.execute(
+            "SELECT record_id, updates_json FROM score_risk_overrides"
+        ).fetchall()
+
+        overrides = {}
+        for row in rows:
+            try:
+                updates = json.loads(row["updates_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+
+            if isinstance(updates, dict):
+                overrides[str(row["record_id"])] = updates
+
+        return overrides
+    finally:
+        conn.close()
+
+
+def save_score_risk_override(
+    record_id: str,
+    updates: dict[str, Any],
+) -> bool:
+    """Persist edits for a synthetic Score & Risk record."""
+
+    if not record_id:
+        raise ValueError("A record ID is required.")
+
+    allowed_fields = {
+        "stage",
+        "value",
+        "sentiment",
+        "budget_status",
+        "urgent",
+        "delayed",
+        "competitor",
+        "budget_objection",
+        "missed_followup",
+    }
+
+    if not updates:
+        raise ValueError("No fields were supplied for updating.")
+
+    invalid_fields = set(updates) - allowed_fields
+    if invalid_fields:
+        raise ValueError(
+            f"Unsupported fields: {', '.join(sorted(invalid_fields))}"
+        )
+
+    clean_updates = dict(updates)
+    clean_updates["value"] = float(clean_updates.get("value", 0))
+
+    for field in (
+        "urgent",
+        "delayed",
+        "competitor",
+        "budget_objection",
+        "missed_followup",
+    ):
+        clean_updates[field] = bool(clean_updates.get(field, False))
+
+    conn = _connect()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS score_risk_overrides (
+                record_id TEXT PRIMARY KEY,
+                updates_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            INSERT INTO score_risk_overrides (
+                record_id, updates_json, updated_at
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT(record_id) DO UPDATE SET
+                updates_json = excluded.updates_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                record_id,
+                json.dumps(clean_updates, ensure_ascii=False),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
