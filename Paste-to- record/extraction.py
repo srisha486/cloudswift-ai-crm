@@ -241,7 +241,7 @@ def validate_preview(row, text):
 
 def extract(row):
     from google import genai
-    from google.genai.errors import APIError
+    from gemini_service import generate
 
     key = (dotenv_values(ROOT.parent / ".env").get("GOOGLE_API_KEY") or "").strip()
     if not key or not row.text.strip():
@@ -255,47 +255,20 @@ def extract(row):
     }
 
     with genai.Client(api_key=key) as client:
-        # Tried in this order. The next one is used if a model fails.
-        models = iter((
-            "gemini-3.5-flash-lite",
-            "gemini-3.7-flash",
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
-            "gemini-3.5-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-helium",
-            "gemini-4-hydrogen",
-            "gemini-2.5-flash-lite",
-            "gemma-4-31b-it",
-            "gemma-4-26b-a4b-it",
-        ))
-        model = next(models)
-        retried_date = False
-        while True:
-            try:
-                response = client.models.generate_content(
-                    model=model, contents=contents, config=config
-                )
-            except APIError:
-                model = next(models, None)
-                if model is None:
-                    raise
-                continue
-            try:
-                return validate_preview(row, response.text or "")
-            except TaskDateEvidenceError:
-                if retried_date:
-                    raise
-                retried_date = True
-                config["system_instruction"] = PROMPT + (
+        def repair_date(settings):
+            updated = dict(settings)
+            updated["system_instruction"] = PROMPT + (
                     "\nRe-read the original message. Copy each task and its date "
                     "as one verbatim passage. Copy due_phrase from that passage."
                 )
-            except ValidationError:
-                # The reply was empty or did not match the schema.
-                model = next(models, None)
-                if model is None:
-                    raise
+            return updated
+
+        return generate(
+            client, contents=contents, config=config,
+            validate=lambda text: validate_preview(row, text),
+            invalid=ValidationError, date_error=TaskDateEvidenceError,
+            repair=repair_date,
+        )
 
 
 def read_sample(cid):

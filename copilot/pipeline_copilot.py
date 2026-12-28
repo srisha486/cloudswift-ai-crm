@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
+from gemini_service import generate
 from database import DB_PATH
 from copilot.sql_guard import run_readonly_query
 from copilot.db_loader import ensure_seeded
@@ -67,10 +68,7 @@ Rules:
 
 Question: {question}
 """
-    sql_resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=sql_prompt,
-    )
+    sql_resp = generate(client, contents=sql_prompt)
     raw_sql = (sql_resp.text or "").strip().strip("`")
     if raw_sql.lower().startswith("sql"):
         raw_sql = raw_sql[3:].strip()
@@ -91,10 +89,7 @@ Question: {question}
 SQL Executed: {query_result["sql"]}
 Rows: {query_result["rows"]}
 """
-    ans_resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=answer_prompt,
-    )
+    ans_resp = generate(client, contents=answer_prompt)
 
     return {
         "answer": (ans_resp.text or "").strip(),
