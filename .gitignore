@@ -31,9 +31,12 @@ copilot/demo_pipeline.db
 .DS_Store
 Thumbs.db
 
-#approval queue
+# Approval Queue
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
 approval_queue/demo_approvals.db
+
+# Python virtual environments
+.venv312/
