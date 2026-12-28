@@ -30,7 +30,6 @@ copilot/demo_pipeline.db
 # OS clutter
 .DS_Store
 Thumbs.db
-
 # Approval Queue
 *.db
 *.db-*
@@ -40,3 +39,4 @@ approval_queue/demo_approvals.db
 
 # Python virtual environments
 .venv312/
+.venv/
