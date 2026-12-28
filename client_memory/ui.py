@@ -31,7 +31,7 @@ if "cs_page_config_set" not in st.session_state:
 
 
 def _inject_cloudswift_css() -> None:
-    """Evidence Vault aesthetic: refined glass/violet surfaces, crisp hierarchy, adaptive theme."""
+    """Light-first Evidence Vault aesthetic with explicit contrast overrides for app.py."""
     st.markdown(
         """
         <style>
@@ -41,13 +41,13 @@ def _inject_cloudswift_css() -> None:
             padding-bottom: 3.5rem;
         }
         .cm-hero {
-            background: linear-gradient(135deg, #1e1b4b 0%, #4338ca 55%, #6d28d9 100%);
-            color: #ffffff;
+            background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 52%, #e0e7ff 100%);
+            color: #1e1b4b;
             border-radius: 20px;
             padding: 24px 28px;
             margin-bottom: 16px;
-            box-shadow: 0 18px 40px -22px rgba(30, 27, 75, 0.65);
-            border: 1px solid rgba(255, 255, 255, 0.16);
+            border: 1px solid #c4b5fd;
+            box-shadow: 0 14px 32px -20px rgba(76, 29, 149, 0.35);
         }
         .cm-hero-top {
             display: flex;
@@ -59,39 +59,46 @@ def _inject_cloudswift_css() -> None:
         }
         .cm-eyebrow {
             font-size: 0.75rem;
-            font-weight: 700;
+            font-weight: 800;
             letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: #fde047;
+            color: #5b21b6 !important;
+            -webkit-text-fill-color: #5b21b6 !important;
         }
         .cm-pill {
             display: inline-flex;
             align-items: center;
             gap: 7px;
-            background: rgba(16, 185, 129, 0.18);
-            color: #d1fae5;
-            border: 1px solid rgba(110, 231, 183, 0.45);
+            background: #ecfdf5;
+            color: #065f46 !important;
+            -webkit-text-fill-color: #065f46 !important;
+            border: 1px solid #6ee7b7;
             border-radius: 999px;
             padding: 5px 12px;
             font-size: 0.8rem;
             font-weight: 700;
+            white-space: nowrap;
         }
         .cm-dot {
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: #34d399;
+            background: #10b981;
+            flex-shrink: 0;
         }
         .cm-title {
-            font-size: 2.05rem;
+            font-size: 2.1rem;
             font-weight: 850;
             letter-spacing: -0.03em;
             margin: 0 0 6px 0;
             line-height: 1.15;
+            color: #1e1b4b !important;
+            -webkit-text-fill-color: #1e1b4b !important;
         }
         .cm-sub {
             margin: 0;
-            color: rgba(255, 255, 255, 0.86);
+            color: #4b5563 !important;
+            -webkit-text-fill-color: #4b5563 !important;
             font-size: 0.96rem;
         }
         .cm-steps {
@@ -100,19 +107,28 @@ def _inject_cloudswift_css() -> None:
             flex-wrap: wrap;
             margin-top: 14px;
         }
+        .cm-step,
+        .cm-step * {
+            white-space: nowrap;
+        }
         .cm-step {
-            font-size: 0.8rem;
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.82rem;
             font-weight: 700;
-            padding: 5px 12px;
+            padding: 6px 14px;
             border-radius: 999px;
-            background: rgba(255, 255, 255, 0.12);
-            color: #f5f3ff;
-            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: #ffffff;
+            color: #312e81 !important;
+            -webkit-text-fill-color: #312e81 !important;
+            border: 1px solid #c7d2fe;
         }
         .cm-step.active {
-            background: #fde047;
-            color: #1e1b4b;
-            border-color: #fde047;
+            background: #4f46e5;
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
+            border-color: #4f46e5;
+            box-shadow: 0 8px 18px -10px rgba(79, 70, 229, 0.75);
         }
         [data-testid="stMetric"] {
             background: linear-gradient(180deg, #faf8ff 0%, #ffffff 100%);
@@ -133,15 +149,18 @@ def _inject_cloudswift_css() -> None:
             padding: 10px 16px;
             margin: 18px 0 12px 0;
             font-weight: 800;
-            color: #1e1b4b;
+            color: #1e1b4b !important;
+            -webkit-text-fill-color: #1e1b4b !important;
         }
         .cm-section-tag {
             font-size: 0.75rem;
             font-weight: 700;
-            color: #5b21b6;
+            color: #5b21b6 !important;
+            -webkit-text-fill-color: #5b21b6 !important;
             background: #ede9fe;
             padding: 3px 10px;
             border-radius: 999px;
+            white-space: nowrap;
         }
         .client-grid {
             display: grid;
@@ -162,12 +181,14 @@ def _inject_cloudswift_css() -> None:
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            color: #6b7280;
+            color: #6b7280 !important;
+            -webkit-text-fill-color: #6b7280 !important;
             margin-bottom: 3px;
         }
         .client-cell strong {
             font-size: 0.96rem;
-            color: #111827;
+            color: #111827 !important;
+            -webkit-text-fill-color: #111827 !important;
         }
         .cs-badges {
             display: flex;
@@ -181,10 +202,11 @@ def _inject_cloudswift_css() -> None:
             font-size: 0.78rem;
             font-weight: 700;
             border: 1px solid transparent;
+            white-space: nowrap;
         }
-        .cs-wa { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
-        .cs-em { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
-        .cs-call { background: #faf5ff; color: #6b21a8; border-color: #e9d5ff; }
+        .cs-wa { background: #ecfdf5; color: #065f46 !important; border-color: #a7f3d0; }
+        .cs-em { background: #eff6ff; color: #1e40af !important; border-color: #bfdbfe; }
+        .cs-call { background: #faf5ff; color: #6b21a8 !important; border-color: #e9d5ff; }
         .msg-row {
             background: #ffffff;
             border: 1px solid #e5e7eb;
@@ -193,12 +215,12 @@ def _inject_cloudswift_css() -> None:
             padding: 10px 14px;
             margin-bottom: 9px;
             font-size: 0.9rem;
-            color: #1f2937;
+            color: #1f2937 !important;
         }
         .msg-meta {
             font-size: 0.75rem;
             font-weight: 700;
-            color: #6b7280;
+            color: #6b7280 !important;
             margin-bottom: 4px;
         }
         .answer-box {
@@ -208,7 +230,7 @@ def _inject_cloudswift_css() -> None:
             border-radius: 14px;
             padding: 16px 18px;
             line-height: 1.65;
-            color: #111827;
+            color: #111827 !important;
             box-shadow: 0 10px 24px -18px rgba(22, 163, 74, 0.35);
             margin: 0.5rem 0 1rem 0;
         }
@@ -217,7 +239,7 @@ def _inject_cloudswift_css() -> None:
             border-left-style: solid;
             padding: 4px 0 4px 12px;
             line-height: 1.6;
-            color: #1f2937;
+            color: #1f2937 !important;
         }
         .sb-grid {
             display: grid;
@@ -231,14 +253,24 @@ def _inject_cloudswift_css() -> None:
             padding: 8px 10px;
             background: #fafafa;
         }
-        .sb-stat small { display: block; font-size: 0.68rem; font-weight: 700; color: #6b7280; }
-        .sb-stat strong { font-size: 0.92rem; color: #111827; word-break: break-word; }
+        .sb-stat small {
+            display: block;
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: #6b7280 !important;
+        }
+        .sb-stat strong {
+            font-size: 0.92rem;
+            color: #111827 !important;
+            word-break: break-word;
+        }
         .stApp button[kind="primary"] {
             background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
             border: none;
             border-radius: 12px;
             font-weight: 700;
-            color: #ffffff;
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
             padding: 0.55rem 1.15rem;
             box-shadow: 0 10px 22px -12px rgba(79, 70, 229, 0.75);
         }
@@ -281,7 +313,7 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
             [
                 rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
                 rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
-                rf"{escaped_name}\s*\(([^()\n|]+)\)",
+                rf"{escaped_name}\s*\(([^()\n\vert{}]+)\)",
             ]
         )
     patterns.extend(
@@ -433,124 +465,4 @@ with st.container(border=True):
     selected_client = client_options[selected_label]
     selected_cid = selected_client["client_id"]
     selected_name = selected_client.get("full_name") or selected_cid
-    client_msgs = [c for c in conversations if c.get("client_id") == selected_cid]
-
-    c_role = resolve_client_role(selected_client, client_msgs)
-    c_company = selected_client.get("company_name") or "Independent"
-    c_city = selected_client.get("city") or selected_client.get("location") or "Not listed"
-    c_industry = selected_client.get("industry") or "Not listed"
-
-    st.markdown(
-        f"""
-        <div class="client-grid">
-          <div class="client-cell"><small>Company</small><strong>{escape(str(c_company))}</strong></div>
-          <div class="client-cell"><small>Role</small><strong>{escape(str(c_role))}</strong></div>
-          <div class="client-cell"><small>City</small><strong>{escape(str(c_city))}</strong></div>
-          <div class="client-cell"><small>Industry</small><strong>{escape(str(c_industry))}</strong></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    with st.expander(f"Preview Linked Conversations for {selected_name} ({len(client_msgs)})", expanded=False):
-        if not client_msgs:
-            st.caption("No linked conversations found for this client yet.")
-        else:
-            channel_colors = {
-                "WHATSAPP": "#16a34a",
-                "EMAIL": "#2563eb",
-                "CALL NOTES": "#9333ea",
-            }
-            for msg in client_msgs:
-                ch = str(msg.get("channel") or "unknown").upper()
-                dt = str(msg.get("conversation_date") or msg.get("conversation_datetime") or "")[:10]
-                accent = channel_colors.get(ch, "#4f46e5")
-                body = msg.get("text") or msg.get("raw_text") or ""
-                st.markdown(
-                    f"""
-                    <div class="msg-row" style="border-left-color:{accent};">
-                        <div class="msg-meta">{escape(ch)} · {escape(dt)}</div>
-                        <div>{escape(str(body))}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-samples = [
-    f"What is {selected_name}'s current budget?",
-    f"Has {selected_name}'s budget changed?",
-    f"What are {selected_name}'s project requirements?",
-    f"What was discussed during the previous sales call with {selected_name}?",
-    f"What is {selected_name}'s home address?",
-]
-if st.session_state.get("last_selected_cid") != selected_cid:
-    st.session_state["last_selected_cid"] = selected_cid
-    st.session_state["memory_question"] = samples[0]
-
-if "memory_question" not in st.session_state:
-    st.session_state.memory_question = samples[0]
-
-st.markdown(
-    '<div class="cm-section-bar"><span>✨ Ask &amp; Verify Citations</span><span class="cm-section-tag">Steps 2 &amp; 3</span></div>',
-    unsafe_allow_html=True,
-)
-with st.container(border=True):
-    btn_cols = st.columns(3)
-    for idx, sample_q in enumerate(samples):
-        if btn_cols[idx % 3].button(sample_q, key=f"sample_mem_{idx}", use_container_width=True):
-            st.session_state.memory_question = sample_q
-
-    question = st.text_input(
-        "Ask a question about this client",
-        key="memory_question",
-        placeholder="e.g., What objections did they raise?",
-    )
-
-    if st.button("Ask Client Memory", type="primary"):
-        if not question.strip():
-            st.warning("Please enter a question.")
-        else:
-            try:
-                with st.spinner("Searching ChromaDB records and verifying citations..."):
-                    res = ask_client_memory(
-                        client_id=selected_cid,
-                        question=question.strip(),
-                        store=store,
-                    )
-
-                st.subheader("Answer")
-                if res["answer"] == NOT_FOUND_TEXT:
-                    st.warning(NOT_FOUND_TEXT)
-                else:
-                    st.markdown(
-                        f'<div class="answer-box">{escape(res["answer"])}</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                if res["citations"]:
-                    st.subheader(f"Source Citations ({len(res['citations'])})")
-                    channel_colors = {
-                        "WhatsApp": "#16a34a",
-                        "Email": "#2563eb",
-                        "Call Notes": "#9333ea",
-                    }
-                    for idx, cit in enumerate(res["citations"], 1):
-                        ch = cit.get("channel", "")
-                        accent = channel_colors.get(ch, "#4f46e5")
-                        label = (
-                            f"Source {idx}: ({cit['conversation_date']}, {ch}) "
-                            f"[{cit['conversation_id']}]"
-                        )
-                        with st.expander(label, expanded=(idx == 1)):
-                            st.markdown(
-                                f"""
-                                <div class="citation-quote" style="border-left-color:{accent};">
-                                  {escape(cit["supporting_text"])}
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
-                elif res["answer"] != NOT_FOUND_TEXT:
-                    st.info("No citation snippets returned.")
-            except Exception as exc:
-                st.error(f"Could not answer question: {exc}")
+    
