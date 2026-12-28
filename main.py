@@ -110,6 +110,45 @@ def classify_demo_activity(data):
     for task in data["tasks"]:
         task["deal_number"] = None
 
+
+def recover_sales_followup(row, data):
+    """Suggest one unambiguous dated promise in a conversation preview."""
+    from datetime import datetime
+    import re
+
+    if data["tasks"] or len(data["deals"]) != 1:
+        return
+    lines = [line.strip() for line in row.text.splitlines() if line.strip()]
+    if not lines or sum(line.casefold().startswith("cloudswift:") for line in lines) != 1:
+        return
+    match = re.fullmatch(
+        r"CloudSwift:\s*(?P<quote>(?:I|We)(?: will|['’]ll) "
+        r"(?:send|share|email) (?:you )?(?:the |a |our )?"
+        r"(?:(?:detailed|updated|revised|final|product) )?"
+        r"(?:proposal|quote|quotation|demo link|brochure|pricing sheet) "
+        r"by (?P<due>[0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})[.!]?)",
+        lines[-1], re.IGNORECASE,
+    )
+    if not match:
+        return
+    for fmt in ("%d %B %Y", "%d %b %Y"):
+        try:
+            due = datetime.strptime(match["due"], fmt).date().isoformat()
+            break
+        except ValueError:
+            continue
+    else:
+        return
+    data["tasks"].append({
+        "source_text": match["quote"],
+        "owner": "SALESPERSON",
+        "due_phrase": match["due"],
+        "due_date": due,
+        "deal_number": 1,
+    })
+    data["review_required"] = True
+
+
 def preview(row):
     with closing(get_connection()) as db:
         old = db.execute("SELECT conversation_id,client_id FROM conversations WHERE fingerprint=?",
@@ -118,6 +157,7 @@ def preview(row):
             return {"action": "SKIP_DUPLICATE_INTERACTION",
                     "original_conversation_id": old[0], "client_id": old[1]}
         data = extract(row)
+        recover_sales_followup(row, data)
         classify_demo_activity(data)
         task_dates(row, data["tasks"])
         data["matching"] = match(db, row, data)
@@ -254,6 +294,8 @@ def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None)
                 VALUES(?,?,?,?,?,?,?,?,?)""", (tid, conv, cid, did, source, t["owner"], source, due, confidence))
             evidence("task", source, source, task=tid)
             evidence("due_date", due, t["due_phrase"], task=tid)
+        from paste_sync import publish_save
+        publish_save(db, conv, cid)
     summary = "Linked existing deal" if existing else f"New deals: {len(deals)}"
     if client_only:
         summary = "Linked client without a deal"

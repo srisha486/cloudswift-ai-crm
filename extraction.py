@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 
 ROOT = Path(__file__).resolve().parent
@@ -241,7 +241,7 @@ def validate_preview(row, text):
 
 def extract(row):
     from google import genai
-    from google.genai.errors import ServerError
+    from google.genai.errors import APIError
 
     key = (dotenv_values(ROOT / ".env").get("GOOGLE_API_KEY") or "").strip()
     if not key or not row.text.strip():
@@ -255,7 +255,20 @@ def extract(row):
     }
 
     with genai.Client(api_key=key) as client:
-        models = iter(("gemini-3.5-flash-lite", "gemini-3.7-flash"))
+        # Tried in this order. The next one is used if a model fails.
+        models = iter((
+            "gemini-3.5-flash-lite",
+            "gemini-3.7-flash",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-helium",
+            "gemini-4-hydrogen",
+            "gemini-2.5-flash-lite",
+            "gemma-4-31b-it",
+            "gemma-4-26b-a4b-it",
+        ))
         model = next(models)
         retried_date = False
         while True:
@@ -263,9 +276,7 @@ def extract(row):
                 response = client.models.generate_content(
                     model=model, contents=contents, config=config
                 )
-            except ServerError as error:
-                if error.code != 503:
-                    raise
+            except APIError:
                 model = next(models, None)
                 if model is None:
                     raise
@@ -280,6 +291,11 @@ def extract(row):
                     "\nRe-read the original message. Copy each task and its date "
                     "as one verbatim passage. Copy due_phrase from that passage."
                 )
+            except ValidationError:
+                # The reply was empty or did not match the schema.
+                model = next(models, None)
+                if model is None:
+                    raise
 
 
 def read_sample(cid):

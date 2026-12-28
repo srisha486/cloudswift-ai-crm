@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-import app
+import api as app
 import main
 import database
 from extraction import validate_preview

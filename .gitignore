@@ -30,3 +30,6 @@ copilot/demo_pipeline.db
 # OS clutter
 .DS_Store
 Thumbs.db
+extraction_before_gemini_fallback.py
+fix_followup.py
+update_deal_review.py
