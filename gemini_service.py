@@ -1,10 +1,21 @@
 """Shared Gemini calls. Model IDs are candidates, not guarantees of availability."""
+from threading import Lock
+from crm_capacity import QuotaPause
 import logging
 import os
 import time
 from google.genai.errors import APIError
 
 log = logging.getLogger("uvicorn.error")
+
+
+_lock = Lock()
+_cooldown = {}
+
+
+def http_options():
+    # Milliseconds per SDK request. The application owns retry decisions.
+    return {"timeout": 22000, "retry_options": {"attempts": 1}}
 
 
 def model_names():
@@ -15,21 +26,41 @@ def model_names():
 
 
 def generate(client, *, contents, config=None, validate=None, invalid=(),
-             date_error=(), repair=None):
+             date_error=(), repair=None, shared=False):
     failures = []
     repaired = False
+    attempts = 0
+    pauses = []
+    started = time.monotonic()
     for model in model_names():
         transient_retry = False
         while True:
+            if shared:
+                with _lock:
+                    remaining = _cooldown.get(model, 0) - time.monotonic()
+                if remaining > 0:
+                    pauses.append(remaining)
+                    break
+            if attempts >= 3 or time.monotonic() - started >= 50:
+                break
+            attempts += 1
             try:
                 kwargs = dict(model=model, contents=contents)
                 if config is not None:
                     kwargs["config"] = config
-                response = client.models.generate_content(**kwargs)
+                before = time.monotonic()
+                try:
+                    response = client.models.generate_content(**kwargs)
+                finally:
+                    if shared: log.info("Gemini attempt=%d elapsed_ms=%d", attempts, int((time.monotonic()-before)*1000))
             except APIError as exc:
                 code = getattr(exc, "code", None)
                 if code not in (404, 429, 500, 502, 503, 504):
                     raise RuntimeError(f"Gemini request failed ({code}). Check credentials and request settings.") from None
+                if shared and code == 429:
+                    with _lock:
+                        _cooldown[model] = time.monotonic() + 60
+                    pauses.append(60)
                 reason = str(code)
                 if code in (500, 502, 503, 504) and not transient_retry:
                     transient_retry = True
@@ -67,4 +98,6 @@ def generate(client, *, contents, config=None, validate=None, invalid=(),
             failures.append(f"{model} ({reason})")
             log.warning("Gemini attempt failed: %s", failures[-1])
             break
+    if pauses:
+        raise QuotaPause(min(pauses))
     raise RuntimeError("Gemini candidates failed: " + ", ".join(failures))

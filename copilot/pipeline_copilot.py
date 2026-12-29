@@ -1,7 +1,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
-from gemini_service import generate
+from gemini_service import generate, http_options
 from database import DB_PATH
 from copilot.secure_query import run_readonly_query, format_rows
 
@@ -69,8 +69,8 @@ Rules:
 
 Question: {question}
 """
-    with genai.Client(api_key=key) as client:
-        sql_resp = generate(client, contents=sql_prompt)
+    with genai.Client(http_options=http_options(), api_key=key) as client:
+        sql_resp = generate(client, shared=True, contents=sql_prompt)
     raw_sql = (sql_resp.text or "").strip().strip("`")
     if raw_sql.lower().startswith("sql"):
         raw_sql = raw_sql[3:].strip()

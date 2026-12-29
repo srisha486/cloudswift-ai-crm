@@ -1,3 +1,4 @@
+from crm_capacity import QuotaPause, quota_error
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from copilot.pipeline_copilot import ask_pipeline_copilot
@@ -22,6 +23,8 @@ def ask_copilot(payload: CopilotRequest) -> dict:
 
     try:
         return ask_pipeline_copilot(question)
+    except QuotaPause as exc:
+        raise quota_error(exc) from None
     except ValueError:
         raise HTTPException(status_code=400, detail="Could not safely answer this pipeline question. Try a narrower question.") from None
     except Exception:

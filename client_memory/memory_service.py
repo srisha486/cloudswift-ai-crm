@@ -26,7 +26,7 @@ load_dotenv(ROOT_DIR / ".env")
 DEFAULT_DB_PATH = ROOT_DIR / "data" / "cloudswift.db"
 DATA_DIR = ROOT_DIR / "data"
 SAMPLE_SEED_PATH = Path(__file__).resolve().parent / "sample_seed.json"
-from gemini_service import generate, model_names
+from gemini_service import generate, http_options, model_names
 NOT_FOUND_TEXT = "Not found in client records."
 
 
@@ -239,9 +239,9 @@ def sync_memory_index(
 
 
 def _call_gemini_with_retry(prompt: str) -> str:
-    with genai.Client(api_key=_get_gemini_key()) as client:
+    with genai.Client(http_options=http_options(), api_key=_get_gemini_key()) as client:
         config = types.GenerateContentConfig(temperature=0.1)
-        return generate(client, contents=prompt, config=config).text.strip()
+        return generate(client, shared=True, contents=prompt, config=config).text.strip()
 
 
 def _fallback_cited_answer(

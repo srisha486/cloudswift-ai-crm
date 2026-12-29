@@ -241,7 +241,7 @@ def validate_preview(row, text):
 
 def extract(row):
     from google import genai
-    from gemini_service import generate
+    from gemini_service import generate, http_options
 
     key = (dotenv_values(ROOT.parent / ".env").get("GOOGLE_API_KEY") or "").strip()
     if not key or not row.text.strip():
@@ -254,7 +254,7 @@ def extract(row):
         "response_json_schema": Extraction.model_json_schema(),
     }
 
-    with genai.Client(api_key=key) as client:
+    with genai.Client(http_options=http_options(), api_key=key) as client:
         def repair_date(settings):
             updated = dict(settings)
             updated["system_instruction"] = PROMPT + (
@@ -264,7 +264,7 @@ def extract(row):
             return updated
 
         return generate(
-            client, contents=contents, config=config,
+            client, shared=True, contents=contents, config=config,
             validate=lambda text: validate_preview(row, text),
             invalid=ValidationError, date_error=TaskDateEvidenceError,
             repair=repair_date,

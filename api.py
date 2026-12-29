@@ -6,6 +6,7 @@ from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
+from crm_capacity import QuotaPause, quota_error
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
@@ -106,6 +107,8 @@ def ingest(body: Paste):
 
     try:
         data = preview(row)
+    except QuotaPause as exc:
+        raise quota_error(exc) from None
     except ValueError:
         raise HTTPException(
             422, "Could not verify the extracted details."
