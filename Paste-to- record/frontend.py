@@ -15,6 +15,7 @@ root = str(Path(__file__).resolve().parent.parent)
 if root not in sys.path:
     sys.path.insert(0, root)
 from cloudswift_api import (
+    limit_message,
     ReceiptUnavailable, backend_ready, fetch_receipt, get_api_url, post_ingestion,
 )
 from crm_frontend import render_sync_status
@@ -189,6 +190,9 @@ def submit(path, payload):
     try:
         response = post_ingestion(API, path, payload, read_timeout=100)
         status = response.status_code
+        if status == 429:
+            st.error(limit_message(response))
+            return {}
         if status == 200:
             data = response.json()
             if isinstance(data, dict):

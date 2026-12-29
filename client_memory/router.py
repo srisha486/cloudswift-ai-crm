@@ -4,6 +4,7 @@ from typing import Any
 import sqlite3
 from functools import wraps
 
+from crm_capacity import QuotaPause, quota_error
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -145,6 +146,8 @@ def _run_ask(payload: MemoryAskRequest) -> dict[str, Any]:
             top_k=payload.top_k,
             sqlite_only=True,
         )
+    except QuotaPause as exc:
+        raise quota_error(exc) from None
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

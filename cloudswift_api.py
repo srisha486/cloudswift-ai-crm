@@ -107,6 +107,19 @@ def fetch_receipt(api_url: str, conversation_id: str) -> tuple | None:
         raise ReceiptUnavailable("Receipt service unavailable.") from exc
 
 
+def limit_message(response):
+    headers = getattr(response, "headers", {})
+    try:
+        delay = min(3600, max(1, int(headers.get("Retry-After", 60))))
+    except (TypeError, ValueError):
+        delay = 60
+    cause = {"minute": "Shared CRM minute limit reached.",
+             "busy": "All CRM processing slots are busy.",
+             "gemini": "Gemini rate or quota limit reached."}.get(
+                 headers.get("X-CRM-Limit"), "Service temporarily busy.")
+    return f"{cause} Wait {delay} seconds before trying again. Check saved records before resubmitting."
+
+
 class ApiError(Exception):
     """Safe UI-facing API failure; raw response bodies are not exposed."""
 
@@ -165,7 +178,7 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
             404: "The requested record or endpoint was not found.",
             409: "The record changed. Reload and review it before retrying.",
             422: "Check the required fields and their values.",
-            429: "The service is busy. Try again later after checking the record.",
+            429: limit_message(response) if status == 429 else "",
         }
         if 300 <= status < 400:
             message = "Unexpected backend redirect. Check the configured API URL."

@@ -8,7 +8,11 @@ No user accounts, JWTs or role checks are introduced.
 ## What changed
 
 - Central FastAPI applies a process-wide limit of 30 mutating requests per rolling
-  minute and three concurrent mutating requests, across all clients. Maximum
+  minute and three concurrent mutating requests, across all clients. Up to six
+  more can wait eight seconds. A full queue or expired wait returns 429 with
+  Retry-After. X-CRM-Limit distinguishes busy, minute and gemini. Gemini
+  models returning 429 pause for 60 seconds across this server process.
+  These waits do not guarantee that a provider quota will reset. Maximum
   request body is 512 KiB with a 15-second body-read deadline. GET polling and
   in-process live synchronization are not counted. HTTP 429 means stop and check
   the record before retrying; 413 means reduce the input; 408 means body timeout.
