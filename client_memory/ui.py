@@ -374,57 +374,61 @@ def _inject_cloudswift_css() -> None:
             line-height: 1.28 !important;
         }
 
-        /* Themed Channel Filter Buttons (key-scoped via :has) */
-        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_all"]),
-        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_all"]) button {
+        /* Channel filter buttons (4-column row right under .cs-steps) */
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(1) button[kind="secondary"] {
             background: #F1F5F9 !important;
             color: #0F172A !important;
             -webkit-text-fill-color: #0F172A !important;
             border: 1.5px solid #64748B !important;
         }
-        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_all"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(1) button[kind="primary"] {
             background: #334155 !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #0F172A !important;
             box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.45) !important;
         }
-
-        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_whatsapp"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(2) button[kind="secondary"] {
             background: #DCFCE7 !important;
             color: #14532D !important;
             -webkit-text-fill-color: #14532D !important;
             border: 1.5px solid #16A34A !important;
         }
-        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_whatsapp"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(2) button[kind="primary"] {
             background: #16A34A !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #14532D !important;
             box-shadow: 0 4px 12px -4px rgba(22, 163, 74, 0.55) !important;
         }
-
-        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_email"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(3) button[kind="secondary"] {
             background: #DBEAFE !important;
             color: #1E3A8A !important;
             -webkit-text-fill-color: #1E3A8A !important;
             border: 1.5px solid #2563EB !important;
         }
-        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_email"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(3) button[kind="primary"] {
             background: #2563EB !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #1E3A8A !important;
             box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.55) !important;
         }
-
-        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_call_notes"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(4) button[kind="secondary"] {
             background: #F3E8FF !important;
             color: #581C87 !important;
             -webkit-text-fill-color: #581C87 !important;
             border: 1.5px solid #9333EA !important;
         }
-        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_call_notes"]) button {
+        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
+            [data-testid="stColumn"]:nth-of-type(4) button[kind="primary"] {
             background: #9333EA !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
@@ -502,7 +506,6 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
                 rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
                 rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
                 rf"{escaped_name}\s*\(([^()\n|]+)\)",
-
             ]
         )
     patterns.extend(
@@ -687,7 +690,6 @@ except ApiError:
 client_options = {c["client_id"]: c for c in clients}
 all_client_ids = list(client_options.keys())
 client_version = st.session_state["memory_client_version"]
-
 active_norm = _normalize_channel(active_channel)
 if active_norm == "all":
     filtered_client_ids = all_client_ids
@@ -711,7 +713,6 @@ with st.container():
     if not filtered_client_ids:
         st.info(f"No clients have {active_channel} conversations yet. Switch back to All.")
         st.stop()
-
     selector_key = f"memory_selected_cid_v{client_version}_{active_norm.replace(' ', '_')}"
     selected_cid = st.selectbox(
         "Select Client",
@@ -744,7 +745,6 @@ def _render_history(payload):
     c_company = selected_client.get("company_name") or "Independent"
     c_city = selected_client.get("city") or selected_client.get("location") or "Not listed"
     c_industry = selected_client.get("industry") or "Not listed"
-
     st.markdown(
         f"""
         <div class="client-grid">
@@ -756,17 +756,14 @@ def _render_history(payload):
         """,
         unsafe_allow_html=True,
     )
-
     current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
     if current_norm == "all":
         filtered_msgs = all_msgs
     else:
         filtered_msgs = [m for m in all_msgs if _normalize_channel(m.get("channel")) == current_norm]
-
     present_channels = sorted({_display_channel(m.get("channel")) for m in all_msgs if m.get("channel")})
     if present_channels:
         st.caption(f"Channels seen for {selected_name}: {', '.join(present_channels)}")
-
     expander_label = (
         f"Preview Linked Conversations for {selected_name} "
         f"({len(filtered_msgs)}/{len(all_msgs)})"
@@ -815,7 +812,6 @@ samples = [
 if st.session_state.get("last_selected_cid") != selected_cid:
     st.session_state["last_selected_cid"] = selected_cid
     st.session_state["memory_question"] = samples[0]
-
 if "memory_question" not in st.session_state:
     st.session_state.memory_question = samples[0]
 
@@ -829,13 +825,11 @@ btn_cols = st.columns(2)
 for idx, sample_q in enumerate(samples):
     if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", width="stretch"):
         st.session_state.memory_question = sample_q
-
 question = st.text_input(
     "Ask a question about this client",
     key="memory_question",
     placeholder="e.g., What objections did they raise?",
 )
-
 if st.button("Ask Client Memory", type="primary"):
     if not question.strip():
         st.warning("Please enter a question.")
@@ -853,7 +847,6 @@ if st.button("Ask Client Memory", type="primary"):
                         or res.get("client_id") != selected_cid or not isinstance(res.get("answer"), str)
                         or not isinstance(res.get("citations"), list)):
                     raise ApiError("Invalid client memory answer.")
-
             st.subheader("Answer")
             if res["answer"] == NOT_FOUND_TEXT:
                 st.warning(NOT_FOUND_TEXT)
@@ -862,7 +855,6 @@ if st.button("Ask Client Memory", type="primary"):
                     f'<div class="answer-box">{escape(res["answer"])}</div>',
                     unsafe_allow_html=True,
                 )
-
             citations = res["citations"]
             current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
             if current_norm != "all":
@@ -871,7 +863,6 @@ if st.button("Ask Client Memory", type="primary"):
                 ]
             else:
                 visible_citations = citations
-
             if visible_citations:
                 st.subheader(f"Source Citations ({len(visible_citations)})")
                 channel_colors = {
@@ -902,5 +893,3 @@ if st.button("Ask Client Memory", type="primary"):
                 st.info("No citation snippets returned.")
         except (ApiError, KeyError, TypeError, ValueError) as exc:
             st.error(f"Could not answer question: {exc}")
-
-                
