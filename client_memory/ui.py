@@ -504,6 +504,14 @@ if not clients:
     st.info("No client records found yet. Add conversations in Paste-to-Record first.")
     st.stop()
 
+try:
+    live_details = _overview(API)
+    clients = live_details["clients"]
+    details = live_details
+    data_source = live_details["source"]
+except ApiError:
+    st.caption("Showing last loaded client list; live selector refresh unavailable.")
+
 client_options = {
     c["client_id"]: c
     for c in clients
