@@ -1,10 +1,15 @@
 import pandas as pd
 import streamlit as st
-from copilot.pipeline_copilot import ask_pipeline_copilot
+from cloudswift_api import ApiError, ask_copilot, get_api_url
 
 st.set_page_config(page_title="Pipeline Copilot", layout="wide")
 st.title("Pipeline Copilot")
-st.caption("All numbers are queried from SQLite in read-only mode — never invented by the model.")
+st.caption("Ask the centralized CRM backend. Verify model-generated answers against the returned rows.")
+try:
+    API = get_api_url()
+except ValueError as exc:
+    st.error(str(exc))
+    st.stop()
 
 samples = [
     "What is the total current budget by stage?",
@@ -29,8 +34,8 @@ if st.button("Ask Copilot", type="primary"):
         st.warning("Please enter a question.")
     else:
         try:
-            with st.spinner("Querying SQLite and summarizing..."):
-                result = ask_pipeline_copilot(question.strip())
+            with st.spinner("Querying the CRM backend and summarizing..."):
+                result = ask_copilot(question, api_url=API)
 
             st.subheader("Answer")
             st.markdown(result["answer"])
@@ -49,7 +54,7 @@ if st.button("Ask Copilot", type="primary"):
 
             with st.expander("Raw SQL Rows"):
                 st.dataframe(rows, width="stretch")
-        except ValueError as exc:
-            st.error(f"Blocked by SQL guardrail: {exc}")
-        except Exception as exc:
-            st.error(f"Something went wrong: {exc}")
+        except ApiError as exc:
+            st.error(str(exc))
+        except (ValueError, TypeError):
+            st.error("Could not display the response. Check the backend and returned rows.")

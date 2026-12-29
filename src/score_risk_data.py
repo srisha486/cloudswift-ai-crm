@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -60,10 +61,13 @@ def load_score_risk_records(
     db_path: str | Path = DB_PATH,
     *,
     today: date | None = None,
+    _connection: sqlite3.Connection | None = None,
 ) -> list[dict[str, Any]]:
     """Load live deal records and convert relational evidence to score inputs."""
     as_of = (today or date.today()).isoformat()
-    with closing(_connect(db_path)) as conn:
+    with (closing(_connect(db_path)) if _connection is None else nullcontext(_connection)) as conn:
+        if _connection is None:
+            conn.execute("BEGIN")
         deal_rows = conn.execute(
             """
             SELECT d.deal_id, d.client_id, d.title, d.stage, d.status,
@@ -76,6 +80,8 @@ def load_score_risk_records(
             JOIN conversation_deals AS cd ON cd.deal_id = d.deal_id
                                           AND cd.client_id = d.client_id
             JOIN conversations AS x ON x.conversation_id = cd.conversation_id
+                                  AND x.client_id = d.client_id
+            WHERE x.state = 'LINKED'
             ORDER BY d.deal_id, x.conversation_datetime DESC, x.conversation_id
             """
         ).fetchall()
@@ -226,6 +232,21 @@ def load_score_risk_records(
     return records
 
 
+class ScoreConflict(Exception):
+    """The score input snapshot no longer matches the live record."""
+
+
+def score_revision(record: dict[str, Any]) -> str:
+    # Stable across automatic recalculation of identical inputs; changes when
+    # relevant inputs, linked conversation, or manual overrides change.
+    payload = {key: record.get(key) for key in (
+        "deal_id", "conversation_id", "score_inputs", "manual_overrides",
+        "outcome", "recorded_at", "summary", "raw_text",
+    )}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                                     default=str).encode("utf-8")).hexdigest()
+
+
 def save_score_result(
     deal_id: str,
     conversation_id: str,
@@ -235,6 +256,7 @@ def save_score_result(
     manual_overrides: list[str] | None = None,
     persist_deal_fields: bool = False,
     db_path: str | Path = DB_PATH,
+    expected_revision: str | None = None,
 ) -> None:
     """Save a score snapshot using the existing deal_scores row."""
     missing = set(SCORE_INPUT_FIELDS) - set(inputs)
@@ -248,6 +270,13 @@ def save_score_result(
     score_inputs["_manual_overrides"] = overrides
 
     with closing(_connect(db_path)) as conn, conn:
+        if expected_revision is not None:
+            # Validate under the same SQLite write transaction as the update.
+            conn.execute("BEGIN IMMEDIATE")
+            current = next((r for r in load_score_risk_records(db_path, _connection=conn)
+                            if r["deal_id"] == deal_id), None)
+            if current is None or score_revision(current) != expected_revision:
+                raise ScoreConflict("Deal changed; reload it before saving.")
         if persist_deal_fields:
             raw_value = float(inputs["value"])
             if raw_value < 0 or not raw_value.is_integer():

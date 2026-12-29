@@ -11,159 +11,201 @@ if str(ROOT_DIR) not in sys.path:
 
 import streamlit as st
 
-from client_memory.memory_service import (
-    NOT_FOUND_TEXT,
-    ask_client_memory,
-    get_gemini_model,
-    has_live_gemini,
-    load_clients_and_conversations,
-    sync_from_paste_feed,
-    sync_memory_index,
-)
-from client_memory.memory_store import ClientMemoryStore
+from urllib.parse import quote
+from cloudswift_api import ApiError, get_api_url, request_json
+from crm_frontend import render_live_read
+
+NOT_FOUND_TEXT = "Not found in client records."
 
 st.set_page_config(page_title="CloudSwift — Cited Client Memory", layout="wide")
 
 
 def _inject_cloudswift_css() -> None:
-    """Apply the unified CloudSwift design system (lavender card headers, crisp borders, adaptive theme)."""
+    """Apply CloudSwift editorial styling with explicit borders & pills (no color-mix)."""
     st.markdown(
         """
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;0,9..144,800;1,9..144,700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
         .stApp [data-testid="stMainBlockContainer"] {
             max-width: 1180px;
             padding-top: 1.5rem;
             padding-bottom: 3.6rem;
-            margin-top: 1.4rem;
+            margin-top: 1.1rem;
         }
-        /* CloudSwift Top Brand & Title */
+        [data-testid="stHeader"] {
+            background: transparent !important;
+        }
+
+        /* Brand & Display Typography */
         .cs-brand {
             display: inline-flex;
             align-items: center;
             gap: 0.55rem;
+            font-family: 'Plus Jakarta Sans', sans-serif;
             font-weight: 800;
-            font-size: 1.05rem;
-            color: #6d28d9;
-            margin-bottom: 0.25rem;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #7C3AED !important;
+            margin-bottom: 0.35rem;
         }
         .cs-brand-icon {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            background: #5b21b6;
-            color: #ffffff;
-            font-size: 0.9rem;
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+            background: #5B21B6;
+            color: #FACC15;
+            border: 1.5px solid #4C1D95;
+            font-size: 0.95rem;
+            box-shadow: 3px 3px 0px rgba(91, 33, 182, 0.35);
         }
         .cs-title {
-            font-size: 2.15rem;
-            font-weight: 850;
-            letter-spacing: -0.03em;
+            font-family: 'Fraunces', Georgia, serif !important;
+            font-size: clamp(2.15rem, 3.6vw, 2.85rem) !important;
+            font-weight: 800 !important;
+            letter-spacing: -0.035em !important;
             margin: 0;
-            line-height: 1.15;
+            line-height: 1.06 !important;
         }
         .cs-title-accent {
-            color: #5b21b6;
-            border-bottom: 4px solid #facc15;
+            color: #7C3AED !important;
+            border-bottom: 5px solid #FACC15;
             padding-bottom: 1px;
+            font-style: italic;
         }
         .cs-subtitle {
-            margin: 0.35rem 0 0.85rem 0;
-            opacity: 0.82;
-            font-size: 0.96rem;
+            margin: 0.45rem 0 0.9rem 0;
+            font-size: 1rem;
+            font-weight: 500;
+            opacity: 0.85;
         }
-        /* Top-right DB / API status pill */
+        h2, h3, .stSubheader {
+            font-family: 'Fraunces', Georgia, serif !important;
+        }
+        code, pre, .msg-meta, .cs-step-num, .cs-status-pill, .cs-badge {
+            font-family: 'JetBrains Mono', monospace !important;
+        }
+
+        /* Status Pill */
         .cs-status-pill {
             display: inline-flex;
             align-items: center;
             gap: 0.45rem;
-            background: #dcfce7;
-            color: #14532d !important;
-            -webkit-text-fill-color: #14532d !important;
-            border: 1px solid rgba(20, 83, 45, 0.35);
+            background: #DCFCE7;
+            color: #14532D !important;
+            -webkit-text-fill-color: #14532D !important;
+            border: 1.5px solid #16A34A;
             border-radius: 999px;
-            padding: 0.32rem 0.9rem;
-            font-size: 0.82rem;
+            padding: 0.36rem 0.95rem;
+            font-size: 0.78rem;
             font-weight: 700;
-            box-shadow: 0 6px 16px -12px rgba(20, 83, 45, 0.45);
+            box-shadow: 0 4px 12px -6px rgba(22, 163, 74, 0.45);
         }
         .cs-status-dot {
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: #16a34a;
+            background: #16A34A;
             display: inline-block;
         }
-        /* 3-Step Workflow Indicator */
+
+        /* 3-Step Indicator */
         .cs-steps {
             display: flex;
             align-items: center;
             gap: 0.65rem;
-            margin: 0.5rem 0 1.25rem 0;
+            margin: 0.55rem 0 1.25rem 0;
             flex-wrap: wrap;
-            font-size: 0.86rem;
-            font-weight: 600;
+            font-size: 0.88rem;
+            font-weight: 700;
         }
         .cs-step-num {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 24px;
-            height: 24px;
+            width: 25px;
+            height: 25px;
             border-radius: 50%;
-            border: 1px solid rgba(91, 33, 182, 0.35);
-            font-size: 0.78rem;
-            font-weight: 800;
-            margin-right: 0.35rem;
-            background: #f5f3ff;
-            color: #1e1b4b;
+            border: 1.5px solid rgba(124, 58, 237, 0.45);
+            font-size: 0.76rem;
+            font-weight: 700;
+            margin-right: 0.38rem;
+            background: #EDE9FE;
+            color: #1E1B4B !important;
         }
         .cs-step-active .cs-step-num {
-            background: #facc15;
-            color: #1e1b4b;
-            border-color: rgba(30, 27, 75, 0.35);
+            background: #FACC15;
+            color: #14121D !important;
+            border-color: #14121D;
         }
         .cs-step-line {
-            width: 24px;
-            height: 1.5px;
-            background: currentColor;
-            opacity: 0.35;
+            width: 28px;
+            height: 2px;
+            background: rgba(124, 58, 237, 0.35);
         }
-        /* Metric strip */
+
+        /* Metrics */
         [data-testid="stMetric"] {
-            border: 1px solid rgba(124, 58, 237, 0.28) !important;
-            border-top: 3px solid #7c3aed !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.35) !important;
+            border-top: 4px solid #7C3AED !important;
             border-radius: 14px !important;
-            padding: 12px 16px !important;
-            box-shadow: 0 6px 18px -12px rgba(30, 27, 75, 0.25) !important;
+            padding: 13px 16px !important;
+            box-shadow: 0 8px 20px -14px rgba(30, 27, 75, 0.35) !important;
         }
-        /* Lavender Card Header (matches Paste-to-Record & Approval Queue) */
+        [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {
+            font-family: 'JetBrains Mono', monospace !important;
+            font-size: 0.74rem !important;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        [data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+            font-family: 'Fraunces', Georgia, serif !important;
+            font-weight: 800 !important;
+        }
+
+        /* Card Headers (explicitly styled for Light & Dark) */
         .cs-card-header {
-            background: linear-gradient(90deg, #ddd6fe 0%, #ede9fe 100%);
-            color: #1e1b4b !important;
-            -webkit-text-fill-color: #1e1b4b !important;
-            border: 1px solid rgba(91, 33, 182, 0.35);
-            border-left: 5px solid #5b21b6;
-            border-radius: 14px 14px 0 0;
-            padding: 0.72rem 1.1rem;
+            background: linear-gradient(90deg, #DDD6FE 0%, #EDE9FE 100%) !important;
+            color: #1E1B4B !important;
+            -webkit-text-fill-color: #1E1B4B !important;
+            border: 1.5px solid rgba(91, 33, 182, 0.45) !important;
+            border-left: 6px solid #5B21B6 !important;
+            border-radius: 14px 14px 0 0 !important;
+            padding: 0.78rem 1.15rem !important;
+            font-family: 'Plus Jakarta Sans', sans-serif;
             font-weight: 800;
-            font-size: 1.02rem;
+            font-size: 1.04rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-top: 0.65rem;
-            box-shadow: 0 6px 16px -14px rgba(30, 27, 75, 0.35);
+            margin-top: 0.75rem;
         }
-        .cs-card-body {
-            border: 1px solid rgba(124, 58, 237, 0.24);
-            border-top: none;
-            border-radius: 0 0 14px 14px;
-            padding: 1rem 1.1rem;
-            box-shadow: 0 10px 24px -18px rgba(30, 27, 75, 0.35);
-            margin-bottom: 1.25rem;
+
+        /* Badges (explicit pills + borders) */
+        .cs-badges {
+            display: flex;
+            gap: 0.5rem;
+            margin: 0.4rem 0 0.95rem 0;
+            flex-wrap: wrap;
         }
+        .cs-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.28rem 0.85rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            border: 1.5px solid transparent;
+        }
+        .cs-wa { background: #DCFCE7 !important; color: #166534 !important; border-color: #16A34A !important; }
+        .cs-em { background: #DBEAFE !important; color: #1E40AF !important; border-color: #2563EB !important; }
+        .cs-call { background: #F3E8FF !important; color: #6B21A8 !important; border-color: #9333EA !important; }
+
+        /* Client Profile Grid */
         .client-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -171,68 +213,53 @@ def _inject_cloudswift_css() -> None:
             margin: 10px 0 12px;
         }
         .client-cell {
-            border: 1px solid rgba(124, 58, 237, 0.24);
+            border: 1.5px solid rgba(124, 58, 237, 0.32);
             border-radius: 12px;
-            padding: 10px 13px;
-            background: rgba(124, 58, 237, 0.04);
+            padding: 11px 14px;
+            background: rgba(124, 58, 237, 0.05);
         }
         .client-cell small {
             display: block;
-            font-size: 0.7rem;
-            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.69rem;
+            font-weight: 600;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            opacity: 0.72;
-            margin-bottom: 2px;
-        }
-        .client-cell strong {
-            font-size: 0.94rem;
-        }
-        .cs-badges {
-            display: flex;
-            gap: 0.45rem;
-            margin: 0.35rem 0 0.85rem 0;
-            flex-wrap: wrap;
-        }
-        .cs-badge {
-            padding: 0.24rem 0.78rem;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 700;
-            border: 1px solid rgba(30, 27, 75, 0.2);
-        }
-        .cs-wa { background: #dcfce7; color: #166534 !important; }
-        .cs-em { background: #dbeafe; color: #1e40af !important; }
-        .cs-call { background: #f3e8ff; color: #6b21a8 !important; }
-        .msg-row {
-            border: 1px solid rgba(124, 58, 237, 0.22);
-            border-left-width: 4px;
-            border-radius: 10px;
-            padding: 9px 13px;
-            margin-bottom: 8px;
-            font-size: 0.9rem;
-        }
-        .msg-meta {
-            font-size: 0.75rem;
-            font-weight: 700;
-            opacity: 0.78;
+            letter-spacing: 0.05em;
+            opacity: 0.75;
             margin-bottom: 3px;
         }
+        .client-cell strong { font-size: 0.96rem; font-weight: 700; }
+
+        /* Messages, Answer, Citations */
+        .msg-row {
+            border: 1.5px solid rgba(124, 58, 237, 0.28);
+            border-left-width: 4px;
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin-bottom: 8px;
+            font-size: 0.92rem;
+        }
+        .msg-meta { font-size: 0.73rem; font-weight: 600; opacity: 0.78; margin-bottom: 4px; }
         .answer-box {
-            border: 1px solid rgba(22, 163, 74, 0.45);
-            border-left: 5px solid #16a34a;
+            border: 1.5px solid rgba(22, 163, 74, 0.55);
+            border-left: 6px solid #16A34A;
             border-radius: 14px;
-            padding: 15px 18px;
-            line-height: 1.65;
-            box-shadow: 0 8px 20px -16px rgba(22, 163, 74, 0.45);
-            margin: 0.5rem 0 0.9rem 0;
+            padding: 16px 20px;
+            font-size: 1.02rem;
+            line-height: 1.7;
+            margin: 0.5rem 0 0.95rem 0;
         }
         .citation-quote {
-            border-left-width: 3px;
+            border-left-width: 4px;
             border-left-style: solid;
-            padding-left: 12px;
-            line-height: 1.55;
+            padding-left: 14px;
+            font-family: 'Fraunces', Georgia, serif;
+            font-style: italic;
+            font-size: 0.98rem;
+            line-height: 1.6;
         }
+
+        /* Sidebar stats */
         .sb-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -240,32 +267,49 @@ def _inject_cloudswift_css() -> None:
             margin: 8px 0 12px;
         }
         .sb-stat {
-            border: 1px solid rgba(124, 58, 237, 0.24);
+            border: 1.5px solid rgba(124, 58, 237, 0.30);
             border-radius: 10px;
             padding: 8px 10px;
         }
-        .sb-stat small { display: block; font-size: 0.68rem; font-weight: 700; opacity: 0.75; }
-        .sb-stat strong { font-size: 0.9rem; word-break: break-word; }
-        .stApp button[kind="primary"] {
-            background: linear-gradient(135deg, #5b21b6 0%, #7c3aed 100%);
-            border: 1px solid rgba(91, 33, 182, 0.55);
-            border-radius: 10px;
-            font-weight: 700;
-            color: #ffffff;
-            box-shadow: 0 8px 18px -12px rgba(91, 33, 182, 0.65);
+        .sb-stat small {
+            display: block;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.67rem;
+            font-weight: 600;
+            opacity: 0.75;
         }
-        .stApp button[kind="primary"]:hover {
-            background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%);
-            color: #ffffff;
+        .sb-stat strong { font-size: 0.9rem; word-break: break-word; }
+
+        /* Buttons */
+        .stApp button[kind="primary"] {
+            background: linear-gradient(135deg, #5B21B6 0%, #7C3AED 100%) !important;
+            border: 1.5px solid #4C1D95 !important;
+            border-radius: 11px !important;
+            font-family: 'Plus Jakarta Sans', sans-serif !important;
+            font-weight: 700 !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
         }
         .stApp button[kind="secondary"] {
-            border: 1px solid rgba(124, 58, 237, 0.35) !important;
-            border-radius: 10px !important;
+            border: 1.5px solid rgba(124, 58, 237, 0.38) !important;
+            border-radius: 11px !important;
+            font-family: 'Plus Jakarta Sans', sans-serif !important;
             font-weight: 600 !important;
             white-space: normal !important;
             height: auto !important;
-            min-height: 2.8rem !important;
-            line-height: 1.25 !important;
+            min-height: 2.9rem !important;
+            line-height: 1.28 !important;
+        }
+
+        /* Dark-mode header override so lavender bar stays readable when 3-dots Dark is active */
+        @media (prefers-color-scheme: dark) {
+            .cs-card-header {
+                background: linear-gradient(90deg, #2D1F5E 0%, #1E173B 100%) !important;
+                color: #F5F3FF !important;
+                -webkit-text-fill-color: #F5F3FF !important;
+                border-color: rgba(167, 139, 250, 0.45) !important;
+                border-left-color: #A78BFA !important;
+            }
         }
         @media (max-width: 768px) {
             .client-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -322,33 +366,45 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
     return "Stakeholder"
 
 
-@st.cache_resource
-def get_cached_store() -> ClientMemoryStore:
-    store = ClientMemoryStore()
-    if store.count() == 0:
-        sync_memory_index(store=store)
-    return store
+def _overview(api_url):
+    data = request_json("GET", "/memory/overview", api_url=api_url, timeout=(4, 15))
+    if (not isinstance(data, dict) or data.get("source") != "sqlite"
+            or not isinstance(data.get("clients"), list)
+            or any(type(data.get(k)) is not int or data[k] < 0
+                   for k in ("conversation_count", "indexed_chunks"))):
+        raise ApiError("Live memory records unavailable. No sample data substituted.")
+    return data
+
+
+def _render_overview(data):
+    clients = data["clients"]
+    k1, k2, k3 = st.columns(3)
+    k1.metric("CRM Clients", len(clients))
+    k2.metric("Linked Conversations", data["conversation_count"])
+    k3.metric("ChromaDB Chunks", data["indexed_chunks"])
+    with st.expander("Live client list", expanded=False):
+        if not clients:
+            st.info("No CRM clients yet.")
+        else:
+            st.dataframe([{"Client ID": c["client_id"], "Name": c.get("full_name"),
+                           "Company": c.get("company_name")} for c in clients],
+                         hide_index=True, use_container_width=True)
 
 
 _inject_cloudswift_css()
-
-store = get_cached_store()
-if "paste_sync_version" not in st.session_state:
-    st.session_state["paste_sync_version"] = 0
-
-sync_error: str | None = None
 try:
-    _sync_res = sync_from_paste_feed(
-        last_version=int(st.session_state["paste_sync_version"]),
-        store=store,
-    )
-    st.session_state["paste_sync_version"] = _sync_res.get(
-        "last_version", st.session_state["paste_sync_version"]
-    )
-except Exception as exc:
-    sync_error = str(exc)
-
-clients, conversations, data_source = load_clients_and_conversations()
+    API = get_api_url()
+    details = _overview(API)
+except (ApiError, ValueError) as exc:
+    st.error(str(exc))
+    st.button("Retry connection", key="memory_retry")
+    st.stop()
+clients = details["clients"]
+data_source = details["source"]
+if st.session_state.get("memory_api_url") != API:
+    for key in ("last_selected_cid", "memory_question", "memory_selected_cid", "sync_notice"):
+        st.session_state.pop(key, None)
+    st.session_state["memory_api_url"] = API
 
 # Top CloudSwift Header Bar (matches Paste-to-Record & Approval Queue)
 hdr_left, hdr_right = st.columns([4, 2])
@@ -365,18 +421,23 @@ with hdr_right:
     st.markdown(
         f"""
         <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:0.4rem;">
-            <span class="cs-status-pill"><span class="cs-status-dot"></span>DB connected · {len(clients)} clients</span>
+            <span class="cs-status-pill"><span class="cs-status-dot"></span>API connected</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 if st.button("↻ Sync New Records", key="top_sync_btn", use_container_width=True):
-    feed_res = sync_from_paste_feed(last_version=0, store=store)
-    idx_res = sync_memory_index(store=store, force_reset=False)
-    st.session_state["sync_notice"] = (
-        f"Synced: {feed_res.get('processed', 0)} new paste event(s), "
-        f"{idx_res.get('conversations_indexed', 0)} conversation(s) indexed."
-    )
+    try:
+        with st.spinner("Synchronizing on the backend..."):
+            report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
+        st.session_state["sync_notice"] = (
+            f"Synced: {report['paste_sync']['processed']} new paste event(s), "
+            f"{report['index_sync']['conversations_indexed']} conversation(s) indexed."
+        )
+        st.rerun()
+    except (ApiError, KeyError, TypeError) as exc:
+        st.error(str(exc))
+if st.button("Refresh client selector", key="memory_selector_refresh"):
     st.rerun()
 
 if st.session_state.get("sync_notice"):
@@ -395,13 +456,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if sync_error:
-    st.warning(f"Paste-feed sync notice: {sync_error}")
-
-k1, k2, k3 = st.columns(3)
-k1.metric("Clients Indexed", len(clients))
-k2.metric("Linked Conversations", len(conversations))
-k3.metric("ChromaDB Chunks", store.count())
+render_live_read(lambda: _overview(API), _render_overview, key="memory_overview_refresh")
+st.caption("Live counts and client list update automatically. Refresh client selector to choose new clients.")
 
 st.markdown(
     '<div class="cs-badges">'
@@ -415,37 +471,41 @@ st.markdown(
 # Clean left sidebar (Data & Sync only)
 with st.sidebar:
     st.subheader("Data & Sync")
-    if has_live_gemini():
-        st.success(f"Gemini Live ({get_gemini_model()})")
+    if details.get("ai_mode") == "gemini":
+        st.success(f"Gemini Live ({details.get('gemini_model', 'configured')})")
     else:
-        st.warning("Fallback Mode (set GEMINI_API_KEY in .env)")
+        st.warning("Backend is in fallback mode. Configure its Gemini key on the server.")
 
     st.markdown(
         f"""
         <div class="sb-grid">
             <div class="sb-stat"><small>Source</small><strong>{escape(str(data_source))}</strong></div>
             <div class="sb-stat"><small>Clients</small><strong>{len(clients)}</strong></div>
-            <div class="sb-stat"><small>Conversations</small><strong>{len(conversations)}</strong></div>
-            <div class="sb-stat"><small>Vectors</small><strong>{store.count()}</strong></div>
+            <div class="sb-stat"><small>Conversations</small><strong>{details["conversation_count"]}</strong></div>
+            <div class="sb-stat"><small>Vectors</small><strong>{details["indexed_chunks"]}</strong></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    if st.button("Rebuild ChromaDB Index", use_container_width=True):
-        with st.spinner("Re-indexing client conversations into ChromaDB..."):
-            stats = sync_memory_index(store=store, force_reset=True)
-            st.success(
-                f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks)."
-            )
+    confirm_rebuild = st.checkbox("Confirm full index rebuild", key="memory_confirm_rebuild")
+    if st.button("Rebuild ChromaDB Index", use_container_width=True, disabled=not confirm_rebuild):
+        try:
+            with st.spinner("Re-indexing on the backend..."):
+                stats = request_json("POST", "/memory/index", params={"reset": True},
+                                     api_url=API, timeout=(4, 300))
+            st.session_state["sync_notice"] = (
+                f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks).")
             st.rerun()
+        except (ApiError, KeyError, TypeError) as exc:
+            st.error(str(exc))
 
 if not clients:
     st.info("No client records found yet. Add conversations in Paste-to-Record first.")
     st.stop()
 
 client_options = {
-    f"{c.get('full_name') or 'Unknown'} — {c.get('company_name') or 'Independent'} [{c['client_id']}]": c
+    c["client_id"]: c
     for c in clients
 }
 
@@ -455,12 +515,28 @@ st.markdown(
     unsafe_allow_html=True,
 )
 with st.container():
-    selected_label = st.selectbox("Select Client", list(client_options.keys()))
-    selected_client = client_options[selected_label]
-    selected_cid = selected_client["client_id"]
-    selected_name = selected_client.get("full_name") or selected_cid
-    client_msgs = [c for c in conversations if c.get("client_id") == selected_cid]
+    selected_cid = st.selectbox("Select Client", list(client_options),
+        format_func=lambda cid: f"{client_options[cid].get('full_name') or 'Unknown'} — "
+                                f"{client_options[cid].get('company_name') or 'Independent'} [{cid}]",
+        key="memory_selected_cid")
+    selected_name = client_options[selected_cid].get("full_name") or selected_cid
 
+
+def _client_history():
+    payload = request_json("GET", "/memory/" + quote(selected_cid, safe="") + "/conversations", api_url=API)
+    if (not isinstance(payload, dict) or payload.get("source") != "sqlite"
+            or payload.get("client_id") != selected_cid or not isinstance(payload.get("client"), dict)
+            or payload["client"].get("client_id") != selected_cid
+            or not isinstance(payload.get("conversations"), list)
+            or any(not isinstance(row, dict) or row.get("client_id") != selected_cid
+                   for row in payload["conversations"])):
+        raise ApiError("Invalid client history response.")
+    return payload
+
+
+def _render_history(payload):
+    selected_client = payload["client"]
+    client_msgs = payload["conversations"]
     c_role = resolve_client_role(selected_client, client_msgs)
     c_company = selected_client.get("company_name") or "Independent"
     c_city = selected_client.get("city") or selected_client.get("location") or "Not listed"
@@ -502,6 +578,8 @@ with st.container():
                     unsafe_allow_html=True,
                 )
 
+render_live_read(_client_history, _render_history, key="memory_history_refresh")
+
 samples = [
     f"What is {selected_name}'s current budget?",
     f"Has {selected_name}'s budget changed?",
@@ -538,11 +616,12 @@ if st.button("Ask Client Memory", type="primary"):
     else:
         try:
             with st.spinner("Searching ChromaDB records and verifying citations..."):
-                res = ask_client_memory(
-                    client_id=selected_cid,
-                    question=question.strip(),
-                    store=store,
-                )
+                res = request_json("POST", "/memory/ask", api_url=API,
+                    json_body={"client_id": selected_cid, "question": question.strip()}, timeout=(4, 300))
+                if (not isinstance(res, dict) or res.get("data_source") != "sqlite"
+                        or res.get("client_id") != selected_cid or not isinstance(res.get("answer"), str)
+                        or not isinstance(res.get("citations"), list)):
+                    raise ApiError("Invalid client memory answer.")
 
             st.subheader("Answer")
             if res["answer"] == NOT_FOUND_TEXT:
@@ -575,5 +654,5 @@ if st.button("Ask Client Memory", type="primary"):
                         )
             elif res["answer"] != NOT_FOUND_TEXT:
                 st.info("No citation snippets returned.")
-        except Exception as exc:
+        except (ApiError, KeyError, TypeError, ValueError) as exc:
             st.error(f"Could not answer question: {exc}")

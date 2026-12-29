@@ -14,12 +14,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.score_and_risk import score_deal
-from src.score_risk_data import (
-    MANUAL_INDICATOR_FIELDS,
-    load_score_risk_records,
-    save_score_result,
-)
+from urllib.parse import quote
+from cloudswift_api import ApiError, get_api_url, request_json
+from crm_frontend import render_live_read
 
 STAGES = [
     "Discovery",
@@ -462,8 +459,8 @@ def _build_deal_record(
     deal_name: str,
     company: str,
     inputs: dict[str, Any],
+    res: dict[str, Any],
 ) -> dict[str, Any]:
-    res = score_deal(inputs)
 
     stage = _map_stage_signal(inputs.get("stage"))
     budget_status = str(inputs.get("budget_status") or "UNKNOWN").strip().upper()
@@ -504,28 +501,44 @@ def _build_deal_record(
     }
 
 
-def _load_initial_deals() -> tuple[list[dict[str, Any]], str]:
-    raw_deals = load_score_risk_records()
-    enriched: list[dict[str, Any]] = []
-    for deal in raw_deals:
-        deal_id = str(deal["deal_id"])
-        inputs = deal["score_inputs"]
-        score_result = score_deal(inputs)
-        enriched.append(_build_deal_record(
-            deal_id=deal_id,
-            deal_name=deal["deal_name"],
-            company=deal["company"],
-            inputs={**inputs, "outcome": deal["outcome"]},
-        ))
-        save_score_result(
-            deal_id=deal_id,
-            conversation_id=deal["conversation_id"],
-            inputs=inputs,
-            result=score_result,
-            manual_overrides=deal["manual_overrides"],
-        )
-    return enriched, f"cloudswift.db ({len(enriched)} deals)"
+def _load_initial_deals(api_url: str) -> tuple[list[dict[str, Any]], str]:
+    response = request_json("GET", "/scores", api_url=api_url)
+    if not isinstance(response, dict) or not isinstance(response.get("scores"), list):
+        raise ApiError("Invalid score-list response.")
+    enriched = []
+    for deal in response["scores"]:
+        record = _build_deal_record(deal_id=str(deal["deal_id"]),
+            deal_name=deal["deal_name"], company=deal["company"],
+            inputs={**deal["score_inputs"], "outcome": deal["outcome"]}, res=deal)
+        record["revision"] = deal["revision"]
+        enriched.append(record)
+    return enriched, f"Central CRM API ({len(enriched)} deals)"
 
+
+def _filter_deals(deals, tier, risk, query):
+    q = query.strip().lower()
+    return [d for d in deals if (tier == "All" or d["tier"] == tier)
+            and (risk == "All" or d["risk_level"] == risk)
+            and (not q or q in d["deal_name"].lower() or q in d["company"].lower()
+                 or any(q in flag.lower() for flag in d["risk_flags"]))]
+
+
+def _render_live_scores(deals, tier, risk, query):
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total Deals", len(deals))
+    m2.metric("🟢 Low Risk", sum(d["risk_level"] == "Low" for d in deals))
+    m3.metric("🟡 Medium Risk", sum(d["risk_level"] == "Medium" for d in deals))
+    m4.metric("🔴 High Risk", sum(d["risk_level"] == "High" for d in deals))
+    filtered = _filter_deals(deals, tier, risk, query)
+    st.markdown("#### All Deals")
+    if not filtered:
+        st.info("No deals match the current filters.")
+        return
+    df = pd.DataFrame([{"Deal": d["deal_name"], "Company": d["company"],
+        "Stage": d["stage"], "Score": f"{d['score']}/100", "Tier": d["tier"],
+        "Sentiment": d["sentiment"], "Risk": d["risk_level"],
+        "Flags": ", ".join(d["risk_flags"]) or "none"} for d in filtered])
+    st.dataframe(df, width="stretch", hide_index=True)
 
 
 def generate_ai_prediction(
@@ -768,28 +781,18 @@ def render(
         del st.session_state["sr_save_success"]
 
     try:
-        latest_deals, source_label = _load_initial_deals()
-    except Exception as error:
-        st.error("Could not load live deals from cloudswift.db.")
-        st.caption(f"Technical details: {error}")
+        API = get_api_url()
+        active_deals, source_label = _load_initial_deals(API)
+    except (ApiError, ValueError, KeyError, TypeError):
+        st.error("Could not load live deals through the configured CRM API.")
+        if st.button("Retry connection", key="sr_retry"):
+            st.rerun()
         return
 
-    if "sr_deals" not in st.session_state:
-        st.session_state.sr_deals = latest_deals
-        st.session_state.sr_edited_ids = set()
-    else:
-        previous_deals = {d["id"]: d for d in st.session_state.sr_deals}
-        edited_ids = st.session_state.get("sr_edited_ids", set())
-        updated_deals = []
-        for deal in latest_deals:
-            did = deal["id"]
-            if did in edited_ids and did in previous_deals:
-                updated_deals.append(previous_deals[did])
-            else:
-                updated_deals.append(deal)
-        st.session_state.sr_deals = updated_deals
-
-    active_deals: list[dict[str, Any]] = st.session_state.sr_deals
+    if st.session_state.get("sr_api_url") != API:
+        st.session_state.pop("sr_editor_snapshot", None)
+        st.session_state["sr_api_url"] = API
+        st.session_state["sr_editor_epoch"] = st.session_state.get("sr_editor_epoch", 0) + 1
 
     st.markdown(
         '<div class="sr-hero">'
@@ -799,34 +802,14 @@ def render(
         unsafe_allow_html=True,
     )
 
-    if not active_deals:
-        st.info("No linked deals were found in cloudswift.db. Click Refresh Records after adding records.")
-        if st.button("🔄 Refresh Records", key="sr_refresh_empty"):
-            st.session_state.pop("sr_deals", None)
-            st.session_state.pop("sr_edited_ids", None)
-            st.rerun()
-        return
-
     refresh_col, info_col = st.columns([1, 3])
     with refresh_col:
         if st.button("🔄 Refresh Records", width="stretch", key="sr_refresh_btn"):
-            st.session_state.pop("sr_deals", None)
-            st.session_state.pop("sr_edited_ids", None)
+            st.session_state.pop("sr_editor_snapshot", None)
+            st.session_state["sr_editor_epoch"] = st.session_state.get("sr_editor_epoch", 0) + 1
             st.rerun()
     with info_col:
-        st.caption(f"Source: {source_label} • {len(active_deals)} deal(s).")
-
-    m1, m2, m3, m4 = st.columns(4)
-
-    total_deals = len(active_deals)
-    low_risk = sum(1 for d in active_deals if d["risk_level"] == "Low")
-    medium_risk = sum(1 for d in active_deals if d["risk_level"] == "Medium")
-    high_risk = sum(1 for d in active_deals if d["risk_level"] == "High")
-
-    m1.metric("Total Deals", total_deals)
-    m2.metric("🟢 Low Risk", low_risk)
-    m3.metric("🟡 Medium Risk", medium_risk)
-    m4.metric("🔴 High Risk", high_risk)
+        st.caption(f"Source: {source_label}. Refresh Records reloads the editable snapshot.")
 
     f1, f2, f3 = st.columns([1, 1, 1.5])
     tier_choice = f1.selectbox("Filter by Tier", ["All", "Hot", "Warm", "Cold"], key="sr_tier_filter")
@@ -835,50 +818,31 @@ def render(
     risk_choice = f2.selectbox("Filter by Risk", risk_options, index=risk_idx, key="sr_risk_filter")
     local_q = f3.text_input("Quick filter deal / company", value=search_query, key="sr_local_search")
 
-    q = local_q.strip().lower()
-    filtered = [
-        d
-        for d in active_deals
-        if (tier_choice == "All" or d["tier"] == tier_choice)
-        and (risk_choice == "All" or d["risk_level"] == risk_choice)
-        and (
-            not q
-            or q in d["deal_name"].lower()
-            or q in d["company"].lower()
-            or any(q in flag.lower() for flag in d["risk_flags"])
-        )
-    ]
-
-    st.markdown("#### All Deals")
-    if not filtered:
-        st.info("No deals match the current filters.")
-        return
-
-    df = pd.DataFrame(
-        [
-            {
-                "Deal": d["deal_name"],
-                "Company": d["company"],
-                "Stage": d["stage"],
-                "Score": f"{d['score']}/100",
-                "Tier": d["tier"],
-                "Sentiment": d["sentiment"],
-                "Risk": d["risk_level"],
-                "Flags": ", ".join(d["risk_flags"]) or "none",
-            }
-            for d in filtered
-        ]
-    )
-    st.dataframe(df, width="stretch", hide_index=True)
-
+    render_live_read(lambda: _load_initial_deals(API)[0],
+        lambda rows: _render_live_scores(rows, tier_choice, risk_choice, local_q),
+        key="sr_live_refresh")
+    filtered = _filter_deals(active_deals, tier_choice, risk_choice, local_q)
     st.divider()
     st.markdown("#### Deal Inspector, AI Prediction & Edit")
+    if not filtered:
+        st.info("No editable deals in the current snapshot. Refresh Records to select new deals.")
+        return
 
-    labels = [f"{d['deal_name']} ({d['company']})" for d in filtered]
-    selected_label = st.selectbox("Select a deal", labels, key="sr_selected_deal")
-    selected = filtered[labels.index(selected_label)]
-
-    real_idx = next(i for i, d in enumerate(active_deals) if d["id"] == selected["id"])
+    by_id = {d["id"]: d for d in filtered}
+    selected_id = st.selectbox("Select a deal", list(by_id),
+        format_func=lambda did: f"{by_id[did]['deal_name']} ({by_id[did]['company']}) [{did}]",
+        key="sr_selected_deal_id")
+    selected = by_id[selected_id]
+    snapshot = st.session_state.get("sr_editor_snapshot")
+    if not snapshot or snapshot["id"] != selected_id:
+        st.session_state["sr_editor_epoch"] = st.session_state.get("sr_editor_epoch", 0) + 1
+        snapshot = selected.copy()
+        st.session_state["sr_editor_snapshot"] = snapshot
+    stale_editor = snapshot["revision"] != selected["revision"]
+    if stale_editor:
+        st.warning("The live deal changed. Refresh Records to review the latest data before saving.")
+    # Keep the editor baseline, even if a later full rerun fetches a newer revision.
+    selected = snapshot
 
     flags_html = (
         "".join(f'<span class="sr-badge sr-flag">⚑ {escape(flag)}</span>' for flag in selected["risk_flags"])
@@ -976,7 +940,7 @@ def render(
 
 
     with st.expander("✏️ Edit Deal & Re-run Score / AI Prediction"):
-        with st.form(key=f"edit_form_{selected['id']}"):
+        with st.form(key=f"edit_form_{selected['id']}_{st.session_state.get('sr_editor_epoch', 0)}"):
             c1, c2, c3 = st.columns(3)
 
             new_stage = c1.selectbox(
@@ -1021,7 +985,7 @@ def render(
 
             if st.form_submit_button(
                 "Save & Recalculate",
-                type="primary",
+                type="primary", disabled=stale_editor,
             ):
                 updated_inputs = {
                     "stage": new_stage,
@@ -1036,42 +1000,19 @@ def render(
                 }
 
                 try:
-                    updated_deal = _build_deal_record(
-                        deal_id=selected["id"],
-                        deal_name=selected["deal_name"],
-                        company=selected["company"],
-                        inputs=updated_inputs,
-                    )
-                    source_record = next(
-                        item for item in load_score_risk_records()
-                        if item["deal_id"] == selected["id"]
-                    )
-                    save_score_result(
-                        deal_id=selected["id"],
-                        conversation_id=source_record["conversation_id"],
-                        inputs=updated_inputs,
-                        result=score_deal(updated_inputs),
-                        manual_overrides=list(MANUAL_INDICATOR_FIELDS),
-                        persist_deal_fields=True,
-                    )
-
-                    st.session_state.sr_deals[real_idx] = updated_deal
-
-                    st.session_state.setdefault(
-                        "sr_edited_ids",
-                        set(),
-                    ).add(selected["id"])
-
-                    st.success(
-                        "✓ Changes saved successfully! Deal values, lead score and risk assessment have been updated."
-                    )
-                    st.session_state["sr_save_success"] = (
-                    "✓ Changes saved successfully!"
-               )
-
+                    if not float(new_value).is_integer():
+                        raise ValueError("Deal value must be a whole number of INR.")
+                    updated_inputs["value"] = int(new_value)
+                    updated_inputs["expected_revision"] = selected["revision"]
+                    result = request_json("PUT", "/scores/" + quote(selected["id"], safe="") + "/edit",
+                                          api_url=API, json_body=updated_inputs)
+                    if not isinstance(result, dict) or result.get("saved") is not True or result.get("deal_id") != selected["id"]:
+                        raise ApiError("Could not confirm save. Reload and verify the record.")
+                    st.session_state.pop("sr_editor_snapshot", None)
+                    st.session_state["sr_editor_epoch"] = st.session_state.get("sr_editor_epoch", 0) + 1
+                    st.session_state["sr_save_success"] = "✓ Changes saved successfully!"
                     st.rerun()
-
-                except Exception as error:
+                except (ApiError, ValueError) as error:
                     st.error(f"Could not save deal changes: {error}")
 
 
