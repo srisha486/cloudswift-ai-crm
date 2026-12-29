@@ -1,6 +1,7 @@
 # Secrets & environment variables
 .env
 .env.*
+.streamlit/secrets.toml
 
 # Local dataset files & backups
 data/
@@ -39,3 +40,6 @@ Thumbs.db
 extraction_before_gemini_fallback.py
 fix_followup.py
 update_deal_review.py
+
+# Local development archives
+*.zip

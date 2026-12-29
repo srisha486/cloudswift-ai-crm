@@ -210,7 +210,7 @@ def submit(path, payload):
         st.error("Could not confirm the result. Check the FastAPI server and saved records before retrying.")
         return {}
     messages = {
-        401: "Authentication required. Check the backend access configuration.",
+        401: "CRM service key rejected. Check both server configurations.",
         403: "Access denied. Check your backend permissions.",
         404: "The preview expired or was already handled. Check the record and extract again.",
         409: "The match changed or needs review. Check your selection or extract again.",

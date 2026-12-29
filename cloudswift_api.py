@@ -10,6 +10,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from dotenv import dotenv_values
 import requests
+from crm_auth import service_key
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_API_URL = "http://127.0.0.1:8000"
@@ -50,6 +51,16 @@ def _validate_api_url(value) -> str:
     return value
 
 
+def _headers(base):
+    # The server operator selects the sole trusted destination.
+    if base != get_api_url():
+        raise ValueError("Backend URL differs from the configured service.")
+    parsed = urlsplit(base)
+    if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "::1", "localhost"):
+        raise ValueError("Use HTTPS for remote CRM services.")
+    return {"X-API-Key": service_key()}
+
+
 class ReceiptUnavailable(Exception):
     """The server could not provide an authoritative saved/not-saved result."""
 
@@ -64,9 +75,11 @@ def backend_ready(api_url: str) -> bool:
 
 def post_ingestion(api_url: str, path: str, payload: dict, *, read_timeout: int):
     """Submit once; never automatically retry POST or follow redirects."""
+    if path and (not path.startswith("/") or any(x in path for x in ("?", "#", chr(92), ".."))):
+        raise ValueError("Invalid ingestion path.")
     return requests.post(
         api_url + "/api/v1/ingestions" + path,
-        json=payload,
+        headers=_headers(api_url), json=payload,
         timeout=(4, read_timeout),
         allow_redirects=False,
     )
@@ -76,7 +89,7 @@ def fetch_receipt(api_url: str, conversation_id: str) -> tuple | None:
     """Return verified metadata, None for a 404, or raise on uncertainty."""
     url = api_url + "/api/v1/ingestions/" + quote(conversation_id, safe="") + "/receipt"
     try:
-        response = requests.get(url, timeout=(4, 10), allow_redirects=False)
+        response = requests.get(url, headers=_headers(api_url), timeout=(4, 10), allow_redirects=False)
         if response.status_code == 404:
             # An older backend or a proxy may also return 404. Only our
             # receipt endpoint's explicit not-found result is authoritative.
@@ -146,8 +159,7 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
                  timeout: tuple[float, float] = (4, 30)) -> dict | list:
     """Common frontend HTTP client. One request, no redirects or automatic retries.
 
-    Authentication is intentionally not implemented yet. Add the approved
-    per-user authentication transport here before remote use.
+    Service credentials are attached only for the configured backend.
     """
     method = method.upper()
     if method not in {"GET", "POST", "PUT", "PATCH"}:
@@ -161,9 +173,11 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
     endpoint = _validate_endpoint(path)
     try:
         response = requests.request(
-            method, base + endpoint, params=params, json=json_body,
+            method, base + endpoint, headers=_headers(base), params=params, json=json_body,
             timeout=timeout, allow_redirects=False,
         )
+    except ValueError:
+        raise ApiError("Check the CRM service configuration on the server.") from None
     except requests.RequestException:
         if method == "GET":
             raise ApiError("Could not reach the configured backend.") from None
@@ -173,7 +187,7 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
     if not 200 <= status < 300:
         messages = {
             400: "The backend rejected this request. Check the supplied values.",
-            401: "Authentication required. Sign in or check access configuration.",
+            401: "CRM service key rejected. Ask the server owner to check both services.",
             403: "Access denied. Check your backend permissions.",
             404: "The requested record or endpoint was not found.",
             409: "The record changed. Reload and review it before retrying.",

@@ -29,20 +29,21 @@ def snapshot(**overrides):
     }
 
 
+@patch.dict("os.environ", {"CLOUDSWIFT_API_URL": BASE, "CLOUDSWIFT_API_KEY": "t"*43})
 class CommonClientTests(unittest.TestCase):
     def test_local_configured_url_and_no_redirect(self):
         with patch.object(api.requests, "request", return_value=response(data={"scores": []})) as send:
             with patch.dict("os.environ", {"CLOUDSWIFT_API_URL": BASE}):
                 self.assertEqual(api.request_json("GET", "/scores"), {"scores": []})
             send.assert_called_once_with("GET", BASE + "/scores", params=None,
-                                         json=None, timeout=(4, 30), allow_redirects=False)
+                                         json=None, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43})
 
     def test_post_json(self):
         with patch.object(api.requests, "request", return_value=response(data={"saved": True})) as send:
             api.request_json("POST", "/approvals/1/approve", api_url=BASE,
                              json_body={"reviewed_by": "Demo"})
             send.assert_called_once_with("POST", BASE + "/approvals/1/approve", params=None,
-                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False)
+                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43})
 
     def test_list_response_and_params(self):
         with patch.object(api.requests, "request", return_value=response(data=[])) as send:
@@ -105,7 +106,7 @@ class CommonClientTests(unittest.TestCase):
             self.assertEqual(api.ask_copilot("  Demo question  ", api_url=BASE), result)
             send.assert_called_once_with("POST", BASE + "/copilot/ask", params=None,
                                          json={"question": "Demo question"},
-                                         timeout=(4, 300), allow_redirects=False)
+                                         timeout=(4, 300), allow_redirects=False, headers={"X-API-Key": "t"*43})
 
     def test_copilot_rejects_invalid_rows(self):
         with patch.object(api.requests, "request", return_value=response(
@@ -114,12 +115,13 @@ class CommonClientTests(unittest.TestCase):
                 api.ask_copilot("question", api_url=BASE)
 
 
+@patch.dict("os.environ", {"CLOUDSWIFT_API_URL": BASE, "CLOUDSWIFT_API_KEY": "t"*43})
 class SyncStatusTests(unittest.TestCase):
     def read(self, data):
         with patch.object(api.requests, "request", return_value=response(data=data)) as send:
             result = api.get_sync_snapshot(BASE)
             send.assert_called_once_with("GET", BASE + "/sync/health", params=None,
-                                         json=None, timeout=(2, 3), allow_redirects=False)
+                                         json=None, timeout=(2, 3), allow_redirects=False, headers={"X-API-Key": "t"*43})
             return result
 
     def test_ready_requires_current_checkpoints(self):

@@ -2,7 +2,13 @@ param([string]$PublicHost)
 $ErrorActionPreference = 'Stop'
 $health = Invoke-RestMethod 'http://127.0.0.1:8000/health' -TimeoutSec 10
 if ($health.status -ne 'ready') { throw 'Backend is not ready' }
-$sync = Invoke-RestMethod 'http://127.0.0.1:8000/sync/health' -TimeoutSec 15
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Push-Location $root
+try {
+    $json = & ".\.venv\Scripts\python.exe" -c "from cloudswift_api import request_json; import json; print(json.dumps(request_json('GET','/sync/health',api_url='http://127.0.0.1:8000')))"
+    if ($LASTEXITCODE -ne 0) { throw 'Authenticated sync health failed' }
+    $sync = $json | ConvertFrom-Json
+} finally { Pop-Location }
 if (!$sync.running -or $sync.status -ne 'ready' -or @($sync.errors.PSObject.Properties.Name | Where-Object { $_ }).Count -gt 0) { throw 'Sync not ready. Check internal logs.' }
 foreach ($port in 8000,8501) {
     foreach ($item in (Get-NetTCPConnection -LocalPort $port -State Listen)) {
