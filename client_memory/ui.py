@@ -388,7 +388,7 @@ def _render_overview(data):
         else:
             st.dataframe([{"Client ID": c["client_id"], "Name": c.get("full_name"),
                            "Company": c.get("company_name")} for c in clients],
-                         hide_index=True, use_container_width=True)
+                         hide_index=True, width="stretch")
 
 
 _inject_cloudswift_css()
@@ -426,7 +426,7 @@ with hdr_right:
         """,
         unsafe_allow_html=True,
     )
-if st.button("↻ Sync New Records", key="top_sync_btn", use_container_width=True):
+if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
     try:
         with st.spinner("Synchronizing on the backend..."):
             report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
@@ -489,7 +489,7 @@ with st.sidebar:
     )
 
     confirm_rebuild = st.checkbox("Confirm full index rebuild", key="memory_confirm_rebuild")
-    if st.button("Rebuild ChromaDB Index", use_container_width=True, disabled=not confirm_rebuild):
+    if st.button("Rebuild ChromaDB Index", width="stretch", disabled=not confirm_rebuild):
         try:
             with st.spinner("Re-indexing on the backend..."):
                 stats = request_json("POST", "/memory/index", params={"reset": True},
@@ -609,7 +609,7 @@ st.markdown(
 )
 btn_cols = st.columns(2)
 for idx, sample_q in enumerate(samples):
-    if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", use_container_width=True):
+    if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", width="stretch"):
         st.session_state.memory_question = sample_q
 
 question = st.text_input(
