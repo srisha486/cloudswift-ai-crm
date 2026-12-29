@@ -374,61 +374,53 @@ def _inject_cloudswift_css() -> None:
             line-height: 1.28 !important;
         }
 
-        /* Channel filter buttons (4-column row right under .cs-steps) */
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(1) button[kind="secondary"] {
+        /* Channel filter buttons only (key-scoped, never sample questions) */
+        [class*="st-key-channel_filter_all"] button[kind="secondary"] {
             background: #F1F5F9 !important;
             color: #0F172A !important;
             -webkit-text-fill-color: #0F172A !important;
             border: 1.5px solid #64748B !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(1) button[kind="primary"] {
+        [class*="st-key-channel_filter_all"] button[kind="primary"] {
             background: #334155 !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #0F172A !important;
             box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.45) !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(2) button[kind="secondary"] {
+        [class*="st-key-channel_filter_whatsapp"] button[kind="secondary"] {
             background: #DCFCE7 !important;
             color: #14532D !important;
             -webkit-text-fill-color: #14532D !important;
             border: 1.5px solid #16A34A !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(2) button[kind="primary"] {
+        [class*="st-key-channel_filter_whatsapp"] button[kind="primary"] {
             background: #16A34A !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #14532D !important;
             box-shadow: 0 4px 12px -4px rgba(22, 163, 74, 0.55) !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(3) button[kind="secondary"] {
+        [class*="st-key-channel_filter_email"] button[kind="secondary"] {
             background: #DBEAFE !important;
             color: #1E3A8A !important;
             -webkit-text-fill-color: #1E3A8A !important;
             border: 1.5px solid #2563EB !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(3) button[kind="primary"] {
+        [class*="st-key-channel_filter_email"] button[kind="primary"] {
             background: #2563EB !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
             border: 2px solid #1E3A8A !important;
             box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.55) !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(4) button[kind="secondary"] {
+        [class*="st-key-channel_filter_call_notes"] button[kind="secondary"] {
             background: #F3E8FF !important;
             color: #581C87 !important;
             -webkit-text-fill-color: #581C87 !important;
             border: 1.5px solid #9333EA !important;
         }
-        [data-testid="stHorizontalBlock"]:has(button[kind="primary"], button[kind="secondary"])
-            [data-testid="stColumn"]:nth-of-type(4) button[kind="primary"] {
+        [class*="st-key-channel_filter_call_notes"] button[kind="primary"] {
             background: #9333EA !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
@@ -506,6 +498,7 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
                 rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
                 rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
                 rf"{escaped_name}\s*\(([^()\n|]+)\)",
+
             ]
         )
     patterns.extend(
