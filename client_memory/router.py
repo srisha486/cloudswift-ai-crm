@@ -1,3 +1,6 @@
+﻿"""FastAPI APIRouter for Cited Client Memory."""
+
+from typing import Any
 """FastAPI APIRouter for Cited Client Memory."""
 
 from typing import Any
@@ -74,6 +77,9 @@ def memory_health() -> dict[str, Any]:
     }
 
 
+@router.get("/clients")
+def list_memory_clients() -> dict[str, Any]:
+    clients, _, source = load_clients_and_conversations()
 def _live_records():
     try:
         return load_clients_and_conversations(sqlite_only=True)
@@ -103,6 +109,7 @@ def list_memory_clients() -> dict[str, Any]:
 @router.get("/{client_id}/conversations")
 def list_client_conversations(client_id: str) -> dict[str, Any]:
     clean_id = client_id.strip()
+    clients, conversations, source = load_clients_and_conversations()
     clients, conversations, source = _live_records()
 
     matched_client = next(
@@ -124,6 +131,10 @@ def list_client_conversations(client_id: str) -> dict[str, Any]:
 
 
 @router.post("/sync")
+def sync_memory(force_reset: bool = False) -> dict[str, Any]:
+    store = get_store()
+    paste_sync = sync_from_paste_feed(store=store)
+    index_sync = sync_memory_index(store=store, force_reset=force_reset)
 @_serialized
 def sync_memory(force_reset: bool = False) -> dict[str, Any]:
     _live_records()
@@ -149,6 +160,8 @@ def _run_ask(payload: MemoryAskRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Client Memory error: {exc}") from exc
     except (sqlite3.Error, OSError):
         raise HTTPException(503, "Shared CRM memory records unavailable.") from None
     except Exception:
@@ -163,6 +176,7 @@ def ask_memory(payload: MemoryAskRequest) -> dict[str, Any]:
 @router.post("/query", response_model=MemoryAskResponse)
 def query_memory_alias(payload: MemoryAskRequest) -> dict[str, Any]:
     return _run_ask(payload)
+
 @router.post("/index")
 @_serialized
 def rebuild_memory_index(reset: bool = False):
