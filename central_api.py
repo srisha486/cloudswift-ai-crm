@@ -118,6 +118,8 @@ def build():
             app.include_router(import_module(folder+".router").router)
     from live_sync import install
     install(app, TARGET)
+    from security_limits import DemoLimits
+    app.add_middleware(DemoLimits)
     seen=set()
     for route in app.routes:
         for method in getattr(route,"methods",()) or ():

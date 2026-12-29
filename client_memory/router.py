@@ -42,8 +42,8 @@ def get_store() -> ClientMemoryStore:
 
 
 class MemoryAskRequest(BaseModel):
-    client_id: str = Field(..., min_length=1, description="Client ID, e.g., CL-001")
-    question: str = Field(..., min_length=2, description="Plain-English question about the client")
+    client_id: str = Field(..., min_length=1, max_length=200, description="Client ID, e.g., CL-001")
+    question: str = Field(..., min_length=2, max_length=2000, description="Plain-English question about the client")
     top_k: int = Field(default=12, ge=1, le=25)
 
 
