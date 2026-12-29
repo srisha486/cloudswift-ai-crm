@@ -1,12 +1,10 @@
-# CloudSwift AI CRM — Phase 4 frontend API standard
+# CloudSwift AI CRM — Frontend API standard
 
-Baseline: main commit 3d40819 (PR #19). This update is for the **local development** environment.
-It adds a read-only live synchronization panel to both Paste-to-Record frontends, a reusable JSON
-HTTP client, and routes the existing Copilot question UI through the central backend. It does not
-change the scoring engine, database, RAG indexing, approval transitions, schema or ingestion
-workflow. The remaining Score & Risk, Client Memory and Approval Queue frontend changes must
-preserve each team's existing controls. Authentication, deployment and cross-laptop validation
-remain separate tasks.
+Local development baseline: main commit c19b57a (PR #20), extended by the remaining frontend migration.
+Paste-to-Record, Copilot, Score & Risk, Cited Client Memory, and Approval Queue now use the common
+configured central API for their module operations. Backend synchronization and frontend refresh
+remain separate. Authentication, secure shared connectivity, deployment and cross-laptop validation
+are not included.
 
 ## 1. Single backend configuration
 
@@ -66,7 +64,7 @@ def read_only_scores():
 read_only_scores()
 ```
 
-Use a recent Streamlit version with `st.fragment`. The Paste-to-Record status panel has a
+Use a recent Streamlit version with `st.fragment`. The shared status and read-only data panels have a
 manual refresh fallback for older versions. References:
 https://docs.streamlit.io/develop/api-reference/execution-flow/st.fragment
 
@@ -98,17 +96,22 @@ local-only until authentication and access controls are completed.
 | Scores | GET /scores | Object: count, scores |
 | Scores | GET /scores/{deal_id} | Current detail and score preview |
 | Scores | POST /scores/{deal_id}/calculate | Persist score snapshot; no request body |
+| Scores | PUT /scores/{deal_id}/edit | Validated score inputs and expected_revision |
+| Memory | GET /memory/overview | CRM clients, linked conversation count, index count, AI mode |
 | Memory | GET /memory/health | Memory mode/model/index state |
 | Memory | GET /memory/clients | Object: source, clients |
 | Memory | GET /memory/{client_id}/conversations | Client and conversations |
 | Memory | POST /memory/ask or /memory/query | client_id, question, optional top_k (1–25) |
 | Memory | POST /memory/sync or /memory/index | Explicit maintenance only; not frontend polling |
 | Approvals | GET /approvals | Object: count, drafts; optional deal_id query |
+| Approvals | POST /approvals | Create a manual Pending draft |
+| Approvals | GET /approvals/audit | Latest audit events; limit 1–500 |
+| Approvals | POST /approvals/import-synthetic | Explicit QA import; disabled by default |
 | Approvals | POST /approvals/sync | Explicit sync; optional deal_id, include_unset, dry_run |
 | Approvals | GET /approvals/{draft_id}/audit | Audit history |
-| Approvals | PUT /approvals/{draft_id}/edit | draft_message, reviewed_by, reviewer_note |
-| Approvals | POST /approvals/{draft_id}/approve | reviewed_by, optional reviewer_note |
-| Approvals | POST /approvals/{draft_id}/reject | reviewed_by, non-empty reviewer_note |
+| Approvals | PUT /approvals/{draft_id}/edit | draft_message, reviewed_by, reviewer_note, expected_revision |
+| Approvals | POST /approvals/{draft_id}/approve | reviewed_by, optional reviewer_note, expected_revision; optional edited draft_message |
+| Approvals | POST /approvals/{draft_id}/reject | reviewed_by, non-empty reviewer_note, expected_revision; optional edited draft_message |
 | Copilot | POST /copilot/ask | JSON question; response answer, sql, rows |
 
 ## 5. Handover by module
@@ -122,23 +125,37 @@ receipt API. The original manual Reconnect control remains for re-enabling the f
 an offline full-page check; background polling does not reset unsaved text or automatically
 submit anything.
 
-**Score & Risk — Srisha.** Read from GET /scores and GET /scores/{deal_id}. Explicitly
-calculate via POST /scores/{deal_id}/calculate. The current calculator does not accept
-manual score input/override writes, and the UI currently supports such controls. Define and
-test a separate validated endpoint for those controls before removing their local implementation.
-Preserve score breakdown, filtering, sorting and override behavior.
+**Score & Risk — Srisha.** The metrics and filtered score list poll GET /scores every 5 seconds
+while displayed. The Deal Inspector and edit form use a fixed revision snapshot. Refresh Records
+reloads the editor; switching deals discards the previous editor's inputs. Save & Recalculate sends
+one PUT /scores/{deal_id}/edit. The backend validates and atomically writes the stage, current
+whole-INR value, budget status, and saved score indicators using the existing schema. The scoring
+engine and rule-based prediction presentation remain; no training or new AI model is claimed.
+The revision is checked in the database write transaction, including automatic recalculation, and
+a conflict returns 409. A change to score fields does not automatically change the deal status or
+rewrite already-created approval drafts.
 
-**Client Memory — Maria.** Read clients and conversation history through GET endpoints.
-Submit the question once using POST /memory/ask. Preserve selected client, question and citations.
-Do not reindex on each frontend rerun. Require actual SQLite source for the production shared
-CRM rather than silently showing a synthetic fallback. Review the explicit maintenance controls,
-server-side authorization and client isolation before deployment.
+**Client Memory — Maria.** Counts/client list and selected client's history poll GET
+/memory/overview and GET /memory/{client_id}/conversations. Refresh client selector loads new
+options without a timed rerun of the question widget. Questions are sent once to POST /memory/ask
+on explicit click; responses include conversation citations. Central queries and index operations
+use SQLite only, not a dataset/sample substitute. Retrieved chunks are checked against live linked
+client conversations. Explicit Sync New Records and confirmed Rebuild ChromaDB Index are retained;
+no reindex is triggered by GET polling. The backend may sync on an explicit ask, as before.
+Sidebar status and selector options refresh on a normal full page rerun, not by polling.
 
-**Approval Queue — Katerina.** Read list and audit using GET. Use the current PUT edit and
-POST decision endpoints only on explicit user actions. Reject requires a reason. Do not auto-send
-messages or auto-approve. Existing manual New Draft, dataset import and other local controls have
-no equivalent general endpoint yet; agree on validated APIs or intentional limitations before
-replacing those controls. Test conflict handling and audit history.
+**Approval Queue — Katerina.** Metrics and a read-only overview poll GET /approvals. Click Refresh
+review cards to reload the queue's editable controls, filters and notification snapshot. New Draft
+uses POST /approvals, and saving edits, approval and rejection use the existing API with the
+expected revision. The backend checks status/revision plus records an audit event in one write
+transaction; reject needs a reason. An edited message can be committed atomically with a decision.
+Older API callers can omit the revision for compatibility; the migrated UI always supplies it.
+Global audit now comes from GET /approvals/audit. Explicit Sync From Shared Deals retains backend
+eligibility and duplicate checks; the background worker handles eligible new saved deals.
+The old synthetic dataset import is now a confirmed server-side QA operation: disabled unless
+CLOUDSWIFT_ALLOW_QA_IMPORT=1 is set on a local synthetic-only server. Do not enable on a shared
+or real-customer DB. The existing legacy importer commits each draft separately; check results before
+retrying a failed batch. No email or WhatsApp is sent by approving a draft.
 
 **Pipeline Copilot — Sanju.** Existing Ask screen now calls the shared helper
 `ask_copilot(question, api_url=API)` instead of importing the local pipeline service.
@@ -152,10 +169,10 @@ security.
 Follow the separate kit README to preview and install from a fresh feature branch. Then run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests/test_frontend_api_standard.py tests/test_paste_api_config.py tests/test_crm_routers.py tests/test_live_sync.py
+.\.venv\Scripts\python.exe -m pytest -q tests/test_remaining_frontend_api.py tests/test_frontend_api_standard.py tests/test_paste_api_config.py tests/test_crm_routers.py tests/test_live_sync.py
 ```
 
-The new tests cover HTTP client behavior, status validation, panel isolation and Copilot contract.
+Tests cover API client behavior, revision conflicts, score persistence, approval audit and validation, SQLite-only citations, and read-only refresh.
 They do not substitute for real browser/Streamlit integration tests. Set an explicit local URL
 in the terminal that will launch Streamlit, and run exactly one backend worker.
 
@@ -185,6 +202,24 @@ $env:CLOUDSWIFT_API_URL = "http://127.0.0.1:8000"
 6. Confirm backend status, save receipts and prior behavior. Test both Paste-to-Record entry points.
    Ensure reviewer confirmation is still required; check errors are not displayed as zero or success.
 
-After passing tests, stage **only** the listed source and standard/test files. Review git diff.
-Open a PR and merge after team review; do not claim Phase 4 is complete for the other three
-frontends until their local dependencies and API gaps are addressed.
+7. Use two Streamlit tabs on localhost. In tab A, save a new synthetic conversation with a
+   confirmed budget and an open salesperson follow-up. In tab B, leave each live panel open
+   in turn (repeat with a fresh synthetic conversation for each panel). Confirm new deals,
+   linked clients/history and eligible Pending drafts appear without manually syncing the backend.
+   Polling is best effort, not an exact time guarantee; wait for both backend checkpoints.
+8. Score & Risk: click Refresh Records, select the new deal, compare the score to GET /scores/{id},
+   edit one synthetic field, save, and verify it persists. In a second session update the same deal
+   before the first saves; the stale save must be rejected or disabled. Refresh and review.
+9. Memory: refresh client selector, choose the new client, ask its approved budget, and verify
+   the source text matches the saved conversation. When another conversation is added to that
+   client, history should update while the question input is untouched.
+10. Approval: refresh review cards, inspect the generated draft, check score and due date;
+    test manual creation, editing, approving one synthetic draft and rejecting a different
+    synthetic draft with a reason. Verify audit history and check another stale reviewer cannot
+    overwrite a newer decision. No message should be sent. Leave QA dataset import disabled.
+11. Stop/restart the backend while leaving a panel open; it should show unavailable rather than
+    real-looking zero counts and recover after restart. Do not automatically retry uncertain writes.
+
+Stage only the installer-listed source files. Run tests and real local browser checks before
+opening a PR. Merge after team review. Even after merging, remote authentication, network
+access, deployment and cross-laptop integration testing remain unfinished.

@@ -43,13 +43,16 @@ def get_gemini_model() -> str:
     return model_names()[0]
 
 
-def _load_from_sqlite(db_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _load_from_sqlite(db_path: Path, *, strict: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load clients and LINKED conversations from the shared SQLite database (database.py)."""
-    if not db_path.exists():
+    if not db_path.is_file():
+        if strict:
+            raise FileNotFoundError("Missing shared CRM database")
         return [], []
 
     with closing(sqlite3.connect(db_path)) as conn:
         conn.row_factory = sqlite3.Row
+        conn.execute("BEGIN")
         tables = {
             r[0]
             for r in conn.execute(
@@ -57,6 +60,8 @@ def _load_from_sqlite(db_path: Path) -> tuple[list[dict[str, Any]], list[dict[st
             ).fetchall()
         }
         if not {"clients", "conversations"}.issubset(tables):
+            if strict:
+                raise sqlite3.OperationalError("Missing CRM tables")
             return [], []
 
         clients = [
@@ -139,13 +144,14 @@ def _load_from_builtin_sample() -> tuple[list[dict[str, Any]], list[dict[str, An
 def load_clients_and_conversations(
     db_path: Path | None = None,
     data_dir: Path | None = None,
+    *, sqlite_only: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Resolve client records from shared SQLite DB, local dataset JSONs, or built-in sample."""
     target_db = db_path or DEFAULT_DB_PATH
     target_data = data_dir or DATA_DIR
 
-    clients, convs = _load_from_sqlite(target_db)
-    if clients and convs:
+    clients, convs = _load_from_sqlite(target_db, strict=sqlite_only)
+    if sqlite_only or (clients and convs):
         return clients, convs, "sqlite"
 
     clients, convs = _load_from_dataset_json(target_data)
@@ -165,17 +171,17 @@ def sync_memory_index(
 ) -> dict[str, Any]:
     """Incrementally sync linked conversations into ChromaDB (add/update changed, remove stale)."""
     mem_store = store or ClientMemoryStore()
-    if force_reset:
-        mem_store.reset()
-
     if sqlite_only:
         target = db_path or DEFAULT_DB_PATH
         if not target.is_file():
             raise FileNotFoundError("Missing memory database")
-        clients, convs = _load_from_sqlite(target)
+        clients, convs = _load_from_sqlite(target, strict=True)
         source = "sqlite"
     else:
         clients, convs, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
+    # Validate the source before resetting any index.
+    if force_reset:
+        mem_store.reset()
     existing_fingerprints = {} if force_reset else mem_store.get_indexed_fingerprints()
 
     desired_ids: set[str] = set()
@@ -311,6 +317,7 @@ def ask_client_memory(
     data_dir: Path | None = None,
     top_k: int = 12,
     use_gemini: bool = True,
+    *, sqlite_only: bool = False,
 ) -> dict[str, Any]:
     """Answer a question about a specific client with (date, channel) citations or exact Not found."""
     clean_q = (question or "").strip()
@@ -318,7 +325,8 @@ def ask_client_memory(
         raise ValueError("Question cannot be empty.")
 
     mem_store = store or ClientMemoryStore()
-    clients, _, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
+    clients, conversations, source = load_clients_and_conversations(
+        db_path=db_path, data_dir=data_dir, sqlite_only=sqlite_only)
     client_map = {c["client_id"]: c for c in clients}
 
     if client_id not in client_map:
@@ -327,9 +335,23 @@ def ask_client_memory(
     with index_lock:
         # Auto-sync whenever index is empty OR active source is live SQLite so new saves appear automatically
         if mem_store.count() == 0 or source == "sqlite":
-            sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir)
+            sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir, sqlite_only=sqlite_only)
 
         chunks = mem_store.query_client(client_id=client_id, question=clean_q, top_k=top_k)
+    if sqlite_only:
+        # Prevent stale/deleted/relinked vector metadata from being used as citations.
+        live_clients, live_conversations, _ = load_clients_and_conversations(db_path=db_path, sqlite_only=True)
+        client_map = {c["client_id"]: c for c in live_clients}
+        if client_id not in client_map:
+            raise LookupError("Client no longer exists.")
+        allowed = {str(c["conversation_id"]): c for c in live_conversations if c["client_id"] == client_id}
+        chunks = [chunk for chunk in chunks
+                  if str(chunk.get("conversation_id")) in allowed
+                  and chunk.get("client_id") == client_id
+                  and chunk.get("channel") == allowed[str(chunk["conversation_id"])]["channel"]
+                  and chunk.get("conversation_date") == (str(allowed[str(chunk["conversation_id"])].get("conversation_datetime") or "").strip()[:10] or "unknown")
+                  and isinstance(chunk.get("snippet"), str) and bool(chunk["snippet"])
+                  and chunk["snippet"] in allowed[str(chunk["conversation_id"])]["text"]]
     client_info = client_map[client_id]
     client_name = client_info.get("full_name") or client_id
     company_name = client_info.get("company_name") or ""
@@ -507,6 +529,7 @@ def sync_from_paste_feed(
     store: ClientMemoryStore | None = None,
     db_path: Path | None = None,
     state_file: Path | None = None,
+    *, sqlite_only: bool = False,
 ) -> dict[str, Any]:
     """Incrementally sync ChromaDB using paste_sync.changes_after() without duplicates."""
     from paste_sync import changes_after
@@ -528,9 +551,9 @@ def sync_from_paste_feed(
     mem_store = store or ClientMemoryStore()
     needs_full_sync = any(ch.get("action") != "SAVED" for ch in changes)
     if needs_full_sync:
-        sync_memory_index(store=mem_store, db_path=target_db, force_reset=False)
+        sync_memory_index(store=mem_store, db_path=target_db, force_reset=False, sqlite_only=sqlite_only)
     else:
-        clients, convs, _ = load_clients_and_conversations(db_path=target_db)
+        clients, convs, _ = load_clients_and_conversations(db_path=target_db, sqlite_only=sqlite_only)
         client_map = {c["client_id"]: c for c in clients}
         conv_map = {str(c["conversation_id"]): c for c in convs}
         for ch in changes:

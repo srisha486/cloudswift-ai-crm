@@ -36,6 +36,10 @@ class LiveSync:
         # Establish the baseline before the API accepts its first save.
         if Path(drafts.service.DB_PATH).resolve() != self.path:
             raise RuntimeError("Approval Queue and central database paths differ.")
+        # Initialize approval tables on the backend, not on a frontend page load.
+        if not self.path.is_file():
+            raise RuntimeError("Shared CRM database is missing.")
+        drafts.service.init_db()
         with closing(self._db()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             ensure(db)
@@ -75,7 +79,8 @@ class LiveSync:
             inputs = row["score_inputs"]
             scores.save_score_result(
                 deal, row["conversation_id"], inputs, score_deal(inputs),
-                manual_overrides=row["manual_overrides"], db_path=self.path)
+                manual_overrides=row["manual_overrides"], db_path=self.path,
+                expected_revision=scores.score_revision(row))
             if not saved or row["conversation_id"] != event["conversation_id"]:
                 outcomes[deal] = "refreshed"
                 continue

@@ -1,6 +1,7 @@
-﻿"""FastAPI APIRouter for Cited Client Memory."""
+"""FastAPI APIRouter for Cited Client Memory."""
 
 from typing import Any
+import sqlite3
 from functools import wraps
 
 from fastapi import APIRouter, HTTPException
@@ -73,16 +74,36 @@ def memory_health() -> dict[str, Any]:
     }
 
 
+def _live_records():
+    try:
+        return load_clients_and_conversations(sqlite_only=True)
+    except (sqlite3.Error, OSError):
+        raise HTTPException(503, "Shared CRM memory records unavailable.") from None
+
+
+@router.get("/overview")
+@_serialized
+def overview():
+    clients, conversations, source = _live_records()
+    try:
+        return {"source": source, "clients": clients,
+                "conversation_count": len(conversations), "indexed_chunks": get_store().count(),
+                "ai_mode": "gemini" if has_live_gemini() else "fallback",
+                "gemini_model": get_gemini_model()}
+    except Exception:
+        raise HTTPException(503, "Memory index status unavailable.") from None
+
+
 @router.get("/clients")
 def list_memory_clients() -> dict[str, Any]:
-    clients, _, source = load_clients_and_conversations()
+    clients, _, source = _live_records()
     return {"source": source, "clients": clients}
 
 
 @router.get("/{client_id}/conversations")
 def list_client_conversations(client_id: str) -> dict[str, Any]:
     clean_id = client_id.strip()
-    clients, conversations, source = load_clients_and_conversations()
+    clients, conversations, source = _live_records()
 
     matched_client = next(
         (c for c in clients if str(c.get("client_id", "")).strip() == clean_id),
@@ -105,9 +126,10 @@ def list_client_conversations(client_id: str) -> dict[str, Any]:
 @router.post("/sync")
 @_serialized
 def sync_memory(force_reset: bool = False) -> dict[str, Any]:
+    _live_records()
     store = get_store()
-    paste_sync = sync_from_paste_feed(store=store)
-    index_sync = sync_memory_index(store=store, force_reset=force_reset)
+    paste_sync = sync_from_paste_feed(store=store, sqlite_only=True)
+    index_sync = sync_memory_index(store=store, force_reset=force_reset, sqlite_only=True)
     return {
         "paste_sync": paste_sync,
         "index_sync": index_sync,
@@ -121,13 +143,16 @@ def _run_ask(payload: MemoryAskRequest) -> dict[str, Any]:
             question=payload.question.strip(),
             store=get_store(),
             top_k=payload.top_k,
+            sqlite_only=True,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Client Memory error: {exc}") from exc
+    except (sqlite3.Error, OSError):
+        raise HTTPException(503, "Shared CRM memory records unavailable.") from None
+    except Exception:
+        raise HTTPException(502, "Client Memory service could not answer.") from None
 
 
 @router.post("/ask", response_model=MemoryAskResponse)
@@ -141,7 +166,8 @@ def query_memory_alias(payload: MemoryAskRequest) -> dict[str, Any]:
 @router.post("/index")
 @_serialized
 def rebuild_memory_index(reset: bool = False):
+    _live_records()
     return sync_memory_index(
         store=get_store(),
-        force_reset=reset
+        force_reset=reset, sqlite_only=True
     )

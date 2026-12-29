@@ -49,3 +49,26 @@ def render_sync_status(api_url: str) -> None:
         panel()
         st.caption("Automatic refresh is unavailable in this Streamlit version.")
         st.button("Refresh connection", key="paste_sync_manual_refresh")
+
+def render_live_read(read, render, *, key: str, interval: int = REFRESH_SECONDS) -> None:
+    """Refresh only a read-only panel. The caller supplies a GET-only reader.
+
+    All mutations and editable widgets must remain outside this fragment.
+    """
+    def panel():
+        try:
+            value = read()
+            render(value)
+        except (ApiError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, ApiError):
+                st.warning(f"Live data unavailable. {exc}")
+            else:
+                st.warning("Live data unavailable or invalid. Check the backend.")
+    fragment = getattr(st, "fragment", None)
+    if callable(fragment):
+        fragment(run_every=interval)(panel)()
+        st.caption(f"Read-only view refreshes every {interval} seconds while open.")
+    else:
+        panel()
+        st.caption("This Streamlit version needs manual refresh.")
+        st.button("Refresh live data", key=key)
