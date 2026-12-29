@@ -4,7 +4,7 @@ from cloudswift_api import ApiError, ask_copilot, get_api_url
 
 st.set_page_config(page_title="Pipeline Copilot", layout="wide")
 st.title("Pipeline Copilot")
-st.caption("Ask the centralized CRM backend. Verify model-generated answers against the returned rows.")
+st.caption("Ask the centralized CRM backend. Answers are formatted directly from the returned SQL rows.")
 try:
     API = get_api_url()
 except ValueError as exc:
@@ -34,11 +34,11 @@ if st.button("Ask Copilot", type="primary"):
         st.warning("Please enter a question.")
     else:
         try:
-            with st.spinner("Querying the CRM backend and summarizing..."):
+            with st.spinner("Querying the CRM backend..."):
                 result = ask_copilot(question, api_url=API)
 
             st.subheader("Answer")
-            st.markdown(result["answer"])
+            st.text(result["answer"])
 
             rows = result["rows"]
             if rows:

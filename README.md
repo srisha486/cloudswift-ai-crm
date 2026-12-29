@@ -1,3 +1,14 @@
+# CloudSwift AI-CRM — integrated demo entry point
+
+For the current five-module workspace, initialize the shared database using the
+existing repository setup, then start **central_api:app** and **app.py**, not
+the legacy one-module examples below. On Windows, use `start.bat` after setting
+up the virtual environment and database. See [SECURITY.md](SECURITY.md) for
+local regression commands, secure hosting constraints and demo limitations.
+Synthetic data only. Do not commit keys or databases.
+
+The original Paste-to-Record module notes follow for historical context.
+
 CloudSwift AI CRM – Paste-to-Record
 Overview
 Paste-to-Record is a CRM module that converts unstructured client conversations into structured business records using AI. Instead of manually entering client details, deals and follow-up tasks, users can paste an email, WhatsApp conversation or call note, review the extracted information and save it to the CRM.
