@@ -50,6 +50,11 @@ Relationships:
 
 
 def ask_pipeline_copilot(question: str, db_path: str = DEFAULT_DB_PATH) -> dict:
+    from copilot.deal_reports import deal_report
+    report = deal_report(question, db_path)
+    if report is not None:
+        return report
+
     key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not key:
         raise RuntimeError("Gemini API key is not configured.")
@@ -61,6 +66,9 @@ Schema:
 
 Rules:
 - Return ONLY a single SQLite SELECT query. No markdown, no backticks, no explanation.
+- NULL status means unclassified. Never infer OPEN from a missing value.
+- For open deals require status='OPEN' and exclude closed stages, including Closed Won and Closed Lost.
+- For all deals include every status, including NULL. Do not silently filter by stage.
 - Use exact table and column names from the schema.
 - Use SQL aggregates for numerical questions. Do not invent answer values.
 - For lists, return no more than 100 rows using an appropriate LIMIT.
