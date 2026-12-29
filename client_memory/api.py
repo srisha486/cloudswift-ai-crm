@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from crm_auth import ServiceKey
 from fastapi import APIRouter, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -93,6 +94,8 @@ app = FastAPI(
     version="1.0.0",
     description="Source-cited client Q&A powered by ChromaDB, SQLite, and Gemini.",
 )
+app.add_middleware(ServiceKey)
+
 app.include_router(router)
 
 

@@ -95,15 +95,17 @@ python -m pip install -r requirements.txt
 2. Configure the Gemini API key
 Create a .env file in the project root:
 GOOGLE_API_KEY=your_api_key_here
+Create the separate local service credential once with python crm_auth.py --init-local
+before starting both services. See SECURITY.md for hosting and checks.
 Keep the API key private. Do not commit .env or .venv/ to GitHub.
 3. Initialize the database and start the backend
 python database.py
-python -m uvicorn api:app --reload
-API documentation: http://127.0.0.1:8000/docs
+python -m uvicorn central_api:app --host 127.0.0.1 --port 8000
+API documentation requires the internal service key.
 4. Start the user interface
 Open a second PowerShell terminal in the same project directory:
 .\.venv\Scripts\Activate.ps1
-python -m streamlit run frontend.py
+python -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
 Open http://localhost:8501 in your browser.
 API Endpoints
 Method	Endpoint	Purpose

@@ -5,6 +5,33 @@ access control: every visitor who can use the frontend may read and change demo
 records. Do not use real customer data or describe this as production security.
 No user accounts, JWTs or role checks are introduced.
 
+## Internal service key
+
+Before starting the backend and frontend, run this once from the repository root.
+
+    .\.venv\Scripts\python.exe crm_auth.py --init-local
+
+The command checks that .env is ignored and appends a random 32-byte URL-safe
+credential if absent. Keep the root .env private. Do not reuse a Gemini key.
+To configure separate hosts, set CLOUDSWIFT_API_KEY in each server's secret
+manager to the same independently generated random value (43 to 128 URL-safe
+letters, numbers, underscores or hyphens). Environment variables override .env.
+Use CLOUDSWIFT_API_URL for the trusted FastAPI origin. Remote connections
+require HTTPS. Restart both processes after changing or rotating secrets.
+
+The API requires exactly one X-API-Key header on all HTTP routes including
+docs, OpenAPI and sync health except GET /health on the central/Paste app.
+An absent or malformed server key stops startup. Requests without a matching
+key receive 401 before body processing. The Streamlit Python process adds the
+header automatically. Leave the browser login-free. Never place this key in
+URLs, browser code, logs, source control, screenshots or support messages.
+A shared service key cannot identify reviewers or protect the public UI from
+visitors. Keep FastAPI on loopback. Tunnel only Streamlit. Demo data only.
+
+Test against your local central server without displaying secrets.
+
+    .\.venv\Scripts\python.exe verify_backend_auth.py
+
 ## What changed
 
 - Central FastAPI applies a process-wide limit of 30 mutating requests per rolling
@@ -44,7 +71,7 @@ No user accounts, JWTs or role checks are introduced.
 From the project root in the activated virtual environment, stop old backend and
 Streamlit processes. Run:
 
-    .\.venv\Scripts\python.exe -m pytest -q tests/test_security_hardening.py tests/test_remaining_frontend_api.py tests/test_frontend_api_standard.py tests/test_paste_api_config.py tests/test_crm_routers.py tests/test_live_sync.py
+    .\.venv\Scripts\python.exe -m pytest -q tests/test_backend_auth.py tests/test_security_hardening.py tests/test_remaining_frontend_api.py tests/test_frontend_api_standard.py tests/test_paste_api_config.py tests/test_crm_routers.py tests/test_live_sync.py
 
 Then in terminal A:
 

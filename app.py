@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import os
 import runpy
 import sys
@@ -14,7 +15,6 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from theme_styles import (  # noqa: E402
-    apply_paste_to_record_contrast_fix,
     apply_unified_theme,
     get_palette,
 )
@@ -78,8 +78,6 @@ def run_module_ui(file_path: str):
     try:
         apply_unified_theme(st.session_state.theme_mode)
         runpy.run_path(file_path, run_name="__main__")
-        if "Paste-to- record" in file_path:
-            apply_paste_to_record_contrast_fix(st.session_state.theme_mode)
     except Exception as e:
         st.error(f"Error running `{os.path.basename(file_path)}`: {e}")
     finally:
@@ -88,42 +86,44 @@ def run_module_ui(file_path: str):
             sys.path.remove(module_dir)
 
 
-# --- Top Search Bar & Quick Navigation ---
-st.markdown(
-    '<h1 class="cs-hero-title">☁️ CloudSwift <span class="cs-marker-highlight">AI-CRM</span></h1>',
-    unsafe_allow_html=True,
-)
+# Keep the search and quick links accessible without crowding the capture form.
+with (st.expander("Workspace search & shortcuts") if st.session_state.active_page == "Paste-to-Record" else nullcontext()):
+    # --- Top Search Bar & Quick Navigation ---
+    st.markdown(
+        '<h1 class="cs-hero-title">☁️ CloudSwift <span class="cs-marker-highlight">AI-CRM</span></h1>',
+        unsafe_allow_html=True,
+    )
 
-search_query = st.text_input(
-    "Search clients, deals, or ask a quick question...",
-    placeholder="Try: Aarav Mehta, Brightwave Logistics, High risk deals...",
-)
-if search_query:
-    st.info(f"🔎 Active search: **{search_query}**")
+    search_query = st.text_input(
+        "Search clients, deals, or ask a quick question...",
+        placeholder="Try: Aarav Mehta, Brightwave Logistics, High risk deals...",
+    )
+    if search_query:
+        st.info(f"🔎 Active search: **{search_query}**")
 
-c1, c2, c3, c4, c5 = st.columns(5)
-with c1:
-    if st.button("📝 Paste-to-Record", width="stretch"):
-        st.session_state.active_page = "Paste-to-Record"
-        st.rerun()
-with c2:
-    if st.button("📊 Score & Risk", width="stretch"):
-        st.session_state.active_page = "Score & Risk"
-        st.rerun()
-with c3:
-    if st.button("🧠 Client Memory", width="stretch"):
-        st.session_state.active_page = "Cited Client Memory"
-        st.rerun()
-with c4:
-    if st.button("✅ Approval Queue", width="stretch"):
-        st.session_state.active_page = "Approval Queue"
-        st.rerun()
-with c5:
-    if st.button("🤖 Pipeline Copilot", width="stretch"):
-        st.session_state.active_page = "Pipeline Copilot"
-        st.rerun()
+    c1, c2, c3, c4, c5 = st.columns(5)
+    with c1:
+        if st.button("📝 Paste-to-Record", width="stretch"):
+            st.session_state.active_page = "Paste-to-Record"
+            st.rerun()
+    with c2:
+        if st.button("📊 Score & Risk", width="stretch"):
+            st.session_state.active_page = "Score & Risk"
+            st.rerun()
+    with c3:
+        if st.button("🧠 Client Memory", width="stretch"):
+            st.session_state.active_page = "Cited Client Memory"
+            st.rerun()
+    with c4:
+        if st.button("✅ Approval Queue", width="stretch"):
+            st.session_state.active_page = "Approval Queue"
+            st.rerun()
+    with c5:
+        if st.button("🤖 Pipeline Copilot", width="stretch"):
+            st.session_state.active_page = "Pipeline Copilot"
+            st.rerun()
 
-st.divider()
+    st.divider()
 
 # --- Render Selected Page ---
 page = st.session_state.active_page

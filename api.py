@@ -6,6 +6,8 @@ from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
+from crm_auth import ServiceKey
+from security_limits import DemoLimits
 from crm_capacity import QuotaPause, quota_error
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
@@ -16,6 +18,8 @@ from main import preview, save_reviewed
 
 
 app = FastAPI(title="CloudSwift | Paste-to-Record")
+app.add_middleware(DemoLimits)
+app.add_middleware(ServiceKey, public_health=True)
 logger = logging.getLogger("uvicorn.error")
 
 pending = {}
