@@ -587,6 +587,8 @@ with hdr_right:
         unsafe_allow_html=True,
     )
 
+_render_overview(details)
+
 # Single sync action (also refreshes the client selector via memory_client_version)
 if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
     try:
