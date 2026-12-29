@@ -421,8 +421,8 @@ def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None)
             else:
                 did = "DEAL-" + uuid4().hex
                 db.execute("""INSERT INTO deals
-                    (deal_id,client_id,title,original_budget_inr,current_budget_inr,budget_status,deadline)
-                    VALUES(?,?,?,?,?,?,?)""",
+                    (deal_id,client_id,title,original_budget_inr,current_budget_inr,budget_status,deadline,stage,status)
+                    VALUES(?,?,?,?,?,?,?,'Discovery','OPEN')""",
                     (did, cid, d["description"], budget, budget, d["budget_certainty"], d["deadline"]))
                 db.execute("INSERT INTO conversation_deals(conversation_id,deal_id,client_id) VALUES(?,?,?)",
                            (conv, did, cid))
