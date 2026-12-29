@@ -42,6 +42,47 @@ def _display_channel(value: object) -> str:
     }.get(norm, str(value or "Unknown").strip() or "Unknown")
 
 
+def _get_channel_client_ids(client_ids: list[str], api_url: str, version: int) -> dict[str, set[str]]:
+    """Map normalized channel -> set of client_ids with conversations in that channel."""
+    cache_key = "memory_channel_client_map"
+    cached = st.session_state.get(cache_key)
+    if (
+        isinstance(cached, dict)
+        and cached.get("api_url") == api_url
+        and cached.get("version") == version
+        and cached.get("client_ids") == client_ids
+    ):
+        return cached["map"]
+
+    channel_map: dict[str, set[str]] = {
+        "whatsapp": set(),
+        "email": set(),
+        "call notes": set(),
+    }
+    for cid in client_ids:
+        try:
+            payload = request_json(
+                "GET",
+                "/memory/" + quote(cid, safe="") + "/conversations",
+                api_url=api_url,
+                timeout=(4, 15),
+            )
+            for msg in payload.get("conversations") or []:
+                norm = _normalize_channel(msg.get("channel"))
+                if norm in channel_map:
+                    channel_map[norm].add(cid)
+        except ApiError:
+            return {}
+
+    st.session_state[cache_key] = {
+        "api_url": api_url,
+        "version": version,
+        "client_ids": list(client_ids),
+        "map": channel_map,
+    }
+    return channel_map
+
+
 def _inject_cloudswift_css() -> None:
     """Apply CloudSwift editorial styling with explicit borders & pills (no color-mix)."""
     st.markdown(
@@ -333,6 +374,64 @@ def _inject_cloudswift_css() -> None:
             line-height: 1.28 !important;
         }
 
+        /* Themed Channel Filter Buttons (key-scoped via :has) */
+        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_all"]),
+        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_all"]) button {
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
+            -webkit-text-fill-color: #0F172A !important;
+            border: 1.5px solid #64748B !important;
+        }
+        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_all"]) button {
+            background: #334155 !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #0F172A !important;
+            box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.45) !important;
+        }
+
+        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_whatsapp"]) button {
+            background: #DCFCE7 !important;
+            color: #14532D !important;
+            -webkit-text-fill-color: #14532D !important;
+            border: 1.5px solid #16A34A !important;
+        }
+        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_whatsapp"]) button {
+            background: #16A34A !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #14532D !important;
+            box-shadow: 0 4px 12px -4px rgba(22, 163, 74, 0.55) !important;
+        }
+
+        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_email"]) button {
+            background: #DBEAFE !important;
+            color: #1E3A8A !important;
+            -webkit-text-fill-color: #1E3A8A !important;
+            border: 1.5px solid #2563EB !important;
+        }
+        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_email"]) button {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #1E3A8A !important;
+            box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.55) !important;
+        }
+
+        .stButton:has(button[kind="secondary"][class*="st-key-channel_filter_call_notes"]) button {
+            background: #F3E8FF !important;
+            color: #581C87 !important;
+            -webkit-text-fill-color: #581C87 !important;
+            border: 1.5px solid #9333EA !important;
+        }
+        .stButton:has(button[kind="primary"][class*="st-key-channel_filter_call_notes"]) button {
+            background: #9333EA !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #581C87 !important;
+            box-shadow: 0 4px 12px -4px rgba(147, 51, 234, 0.55) !important;
+        }
+
         /* Dark-mode overrides */
         @media (prefers-color-scheme: dark) {
             .cs-card-header {
@@ -402,7 +501,8 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
             [
                 rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
                 rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
-                rf"{escaped_name}\s*\(([^()\n|\x7d]+)\)",
+                rf"{escaped_name}\s*\(([^()\n|]+)\)",
+
             ]
         )
     patterns.extend(
@@ -462,6 +562,7 @@ if st.session_state.get("memory_api_url") != API:
         "sync_notice",
         "memory_channel_filter",
         "memory_client_version",
+        "memory_channel_client_map",
     ):
         st.session_state.pop(key, None)
     st.session_state["memory_api_url"] = API
@@ -496,6 +597,7 @@ if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
         with st.spinner("Synchronizing on the backend..."):
             report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
         st.session_state["memory_client_version"] = int(st.session_state.get("memory_client_version", 0)) + 1
+        st.session_state.pop("memory_channel_client_map", None)
         st.session_state["sync_notice"] = (
             f"Synced & refreshed: {report['paste_sync']['processed']} new paste event(s), "
             f"{report['index_sync']['conversations_indexed']} conversation(s) indexed."
@@ -507,7 +609,7 @@ if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
 if st.session_state.get("sync_notice"):
     st.caption(st.session_state["sync_notice"])
 
-# Interactive 1-2-3 Jump Links
+# Interactive 1-2-3 Jump Links (Steps 2 & 3 both target the shared Ask & Verify block)
 st.markdown(
     """
     <div class="cs-steps">
@@ -515,7 +617,7 @@ st.markdown(
         <span class="cs-step-line"></span>
         <a class="cs-step-link" href="#step-ask-question"><span class="cs-step-num">2</span>Ask Question</a>
         <span class="cs-step-line"></span>
-        <a class="cs-step-link" href="#step-verify-citations"><span class="cs-step-num">3</span>Verify Citations</a>
+        <a class="cs-step-link" href="#step-ask-question"><span class="cs-step-num">3</span>Verify Citations</a>
     </div>
     """,
     unsafe_allow_html=True,
@@ -526,7 +628,7 @@ active_channel = st.session_state["memory_channel_filter"]
 ch_cols = st.columns(len(CHANNEL_OPTIONS))
 for idx, label in enumerate(CHANNEL_OPTIONS):
     is_active = active_channel == label
-    btn_label = f"● {label}" if is_active else label
+    btn_label = f"✓ {label}" if is_active else label
     if ch_cols[idx].button(
         btn_label,
         key=f"channel_filter_{label.lower().replace(' ', '_')}",
@@ -535,11 +637,6 @@ for idx, label in enumerate(CHANNEL_OPTIONS):
     ):
         st.session_state["memory_channel_filter"] = label
         st.rerun()
-
-if active_channel != "All":
-    st.caption(
-        f"Channel filter active: **{active_channel}** (applies to linked conversations & citations below)."
-    )
 
 # Clean left sidebar (Data & Sync only)
 with st.sidebar:
@@ -568,6 +665,7 @@ with st.sidebar:
                 stats = request_json("POST", "/memory/index", params={"reset": True},
                                      api_url=API, timeout=(4, 300))
             st.session_state["memory_client_version"] = int(st.session_state.get("memory_client_version", 0)) + 1
+            st.session_state.pop("memory_channel_client_map", None)
             st.session_state["sync_notice"] = (
                 f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks).")
             st.rerun()
@@ -587,8 +685,21 @@ except ApiError:
     st.caption("Showing last loaded client list; live selector refresh unavailable.")
 
 client_options = {c["client_id"]: c for c in clients}
-client_ids = list(client_options.keys())
+all_client_ids = list(client_options.keys())
 client_version = st.session_state["memory_client_version"]
+
+active_norm = _normalize_channel(active_channel)
+if active_norm == "all":
+    filtered_client_ids = all_client_ids
+else:
+    channel_map = _get_channel_client_ids(all_client_ids, API, client_version)
+    matching_ids = channel_map.get(active_norm)
+    if matching_ids:
+        filtered_client_ids = [cid for cid in all_client_ids if cid in matching_ids]
+    elif channel_map:
+        filtered_client_ids = []
+    else:
+        filtered_client_ids = all_client_ids
 
 # Card 1: Client Context (Step 1)
 st.markdown('<span id="step-select-client" class="cs-anchor"></span>', unsafe_allow_html=True)
@@ -597,14 +708,19 @@ st.markdown(
     unsafe_allow_html=True,
 )
 with st.container():
+    if not filtered_client_ids:
+        st.info(f"No clients have {active_channel} conversations yet. Switch back to All.")
+        st.stop()
+
+    selector_key = f"memory_selected_cid_v{client_version}_{active_norm.replace(' ', '_')}"
     selected_cid = st.selectbox(
         "Select Client",
-        client_ids,
+        filtered_client_ids,
         format_func=lambda cid: (
             f"{client_options[cid].get('full_name') or 'Unknown'} — "
             f"{client_options[cid].get('company_name') or 'Independent'} [{cid}]"
         ),
-        key=f"memory_selected_cid_v{client_version}",
+        key=selector_key,
     )
     selected_name = client_options[selected_cid].get("full_name") or selected_cid
 
@@ -641,11 +757,11 @@ def _render_history(payload):
         unsafe_allow_html=True,
     )
 
-    active_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
-    if active_norm == "all":
+    current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
+    if current_norm == "all":
         filtered_msgs = all_msgs
     else:
-        filtered_msgs = [m for m in all_msgs if _normalize_channel(m.get("channel")) == active_norm]
+        filtered_msgs = [m for m in all_msgs if _normalize_channel(m.get("channel")) == current_norm]
 
     present_channels = sorted({_display_channel(m.get("channel")) for m in all_msgs if m.get("channel")})
     if present_channels:
@@ -655,9 +771,9 @@ def _render_history(payload):
         f"Preview Linked Conversations for {selected_name} "
         f"({len(filtered_msgs)}/{len(all_msgs)})"
     )
-    with st.expander(expander_label, expanded=(active_norm != "all")):
+    with st.expander(expander_label, expanded=(current_norm != "all")):
         if not filtered_msgs:
-            if active_norm != "all" and all_msgs:
+            if current_norm != "all" and all_msgs:
                 st.info(
                     f"No {st.session_state['memory_channel_filter']} conversations for {selected_name}. "
                     f"Switch back to **All** to view all {len(all_msgs)}."
@@ -747,12 +863,11 @@ if st.button("Ask Client Memory", type="primary"):
                     unsafe_allow_html=True,
                 )
 
-            st.markdown('<span id="step-verify-citations" class="cs-anchor"></span>', unsafe_allow_html=True)
             citations = res["citations"]
-            active_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
-            if active_norm != "all":
+            current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
+            if current_norm != "all":
                 visible_citations = [
-                    c for c in citations if _normalize_channel(c.get("channel")) == active_norm
+                    c for c in citations if _normalize_channel(c.get("channel")) == current_norm
                 ]
             else:
                 visible_citations = citations
@@ -778,12 +893,14 @@ if st.button("Ask Client Memory", type="primary"):
                             f'<div class="citation-quote" style="border-left-color:{accent};">{quote_html}</div>',
                             unsafe_allow_html=True,
                         )
-            elif citations and active_norm != "all":
+            elif citations and current_norm != "all":
                 st.info(
                     f"No citations matched **{st.session_state['memory_channel_filter']}** "
-                    f"({len(citations)} total returned). Switch to **All** to see them."
+                    f"({len(citations)} total returned). Switch back to **All** to see them."
                 )
             elif res["answer"] != NOT_FOUND_TEXT:
                 st.info("No citation snippets returned.")
         except (ApiError, KeyError, TypeError, ValueError) as exc:
             st.error(f"Could not answer question: {exc}")
+
+                
