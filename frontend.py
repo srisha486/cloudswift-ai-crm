@@ -11,6 +11,7 @@ import streamlit as st
 from cloudswift_api import (
     ReceiptUnavailable, backend_ready, fetch_receipt, get_api_url, post_ingestion,
 )
+from crm_frontend import render_sync_status
 
 st.set_page_config(page_title="Paste-to-Record · CloudSwift", layout="wide", initial_sidebar_state="collapsed")
 try:
@@ -335,8 +336,7 @@ draw(f"""
 <div class="brandbar"><div class="brand">
 <svg width="38" height="38" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#6635e9"/>
 <path fill="white" d="M10 26a6 6 0 0 1 1-12 9 9 0 0 1 17 2 5.5 5.5 0 0 1 0 11h-8l5-7h-6l4-7-12 10h6l-3 4z"/></svg>
-<div>Cloud<em>Swift</em></div></div>
-<div class="pill {'' if online else 'off'}"><i></i>API {'connected' if online else 'offline'}</div></div>
+<div>Cloud<em>Swift</em></div></div></div>
 <div class="intro"><div><div class="title">Paste-to-<span>Record</span><svg viewBox="0 0 54 54" fill="none" stroke="#281939" stroke-width="2.5" stroke-linejoin="round"><path d="M23 6 Q22 21 5 25 Q22 27 24 45 Q28 26 43 24 Q26 21 23 6Z" fill="#ff83c7"/><path d="M43 2v13M36 8h14"/></svg></div>
 <div class="sub">Paste a conversation. Review the details. Save your record.</div></div>
 <div class="flow"><span class="{'active' if not pending else ''}"><b>1</b> Paste</span><i></i>
@@ -405,6 +405,8 @@ if active_theme == "dark":
 elif active_theme != "light":
     contrast_css += "@media (prefers-color-scheme: dark) {" + dark_css + "}"
 draw("<style>" + contrast_css + "</style>")
+render_sync_status(API)
+
 if "receipt_id" in state:
     saved_id = state.receipt_id
     stored = receipt(saved_id)
