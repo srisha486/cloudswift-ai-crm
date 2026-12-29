@@ -1,5 +1,7 @@
 # CloudSwift AI-CRM — integrated demo entry point
 
+**Start here** — [Windows setup, two-session checks and team handover](TEAM_HANDOVER.md).
+
 For the current five-module workspace, initialize the shared database using the
 existing repository setup, then start **central_api:app** and **app.py**, not
 the legacy one-module examples below. On Windows, use `start.bat` after setting
