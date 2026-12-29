@@ -1,12 +1,14 @@
-"""Local, human-reviewed draft queue. No sends, demo imports or schema changes."""
+"""Local, human-reviewed draft queue. No sends. Synthetic QA import is disabled by default."""
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import date, datetime
+import os
 from pathlib import Path
 import sqlite3
 from threading import Lock
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from . import approval_service as service
 
 # This app uses the root CRM database. Reject a stray per-module override.
@@ -24,6 +26,8 @@ class Review(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     reviewed_by: str = Field(min_length=1, max_length=100)
     reviewer_note: str = Field(default="", max_length=2000)
+    expected_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    draft_message: str | None = Field(default=None, min_length=1, max_length=10000)
 
 
 class Rejection(Review):
@@ -48,7 +52,7 @@ def list_drafts(deal_id: str | None = None):
         rows = service.get_all_drafts()
     if deal_id is not None:
         rows = [r for r in rows if r["deal_id"] == deal_id]
-    return {"count": len(rows), "drafts": rows}
+    return {"count": len(rows), "drafts": [_with_revision(row) for row in rows]}
 
 
 # Do not call sync_drafts_from_deals: it hardcodes a score and deduplicates
@@ -140,12 +144,67 @@ def sync(deal_id: str | None = Query(None, min_length=1), include_unset: bool = 
             "eligible": eligible, "skipped": skipped}
 
 
+def _with_revision(row):
+    return dict(row) | {"revision": service.draft_revision(row)}
+
+
+class ManualDraft(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    deal_name: str = Field(min_length=1, max_length=300)
+    recipient: str = Field(min_length=1, max_length=300)
+    channel: Literal["WhatsApp", "Email", "Call Notes"]
+    draft_message: str = Field(min_length=1, max_length=10000)
+    deal_score: StrictInt = Field(ge=0, le=100)
+    risk_status: Literal["Low", "Medium", "High"]
+    risk_explanation: str = Field(default="", max_length=2000)
+    due_date: date
+
+
+@router.post("", status_code=201)
+def create_draft(body: ManualDraft):
+    """Create a manual Pending draft; never send or approve it."""
+    values = body.model_dump()
+    values["due_date"] = body.due_date.isoformat()
+    with _review_lock, _db_errors():
+        draft_id = service.add_draft(**values)
+        return _draft(draft_id)
+
+
+@router.get("/audit")
+def all_audit(limit: int = Query(500, ge=1, le=500)):
+    with _db_errors():
+        return service.get_audit_history(limit=limit)
+
+
+class SyntheticImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_synthetic_qa: StrictBool
+    raw_limit: StrictInt | None = Field(default=None, ge=1, le=200)
+    extractions_limit: StrictInt | None = Field(default=None, ge=1, le=200)
+
+
+@router.post("/import-synthetic")
+def import_synthetic(body: SyntheticImport):
+    """Explicit local-only synthetic QA import, using fixed server-side paths."""
+    if os.getenv("CLOUDSWIFT_ALLOW_QA_IMPORT") != "1":
+        raise HTTPException(403, "Synthetic QA import is disabled on this backend.")
+    if not body.confirm_synthetic_qa:
+        raise HTTPException(422, "Explicit synthetic QA confirmation is required.")
+    with _review_lock, _db_errors():
+        # Legacy importer commits each draft separately. Never retry the batch automatically.
+        try:
+            return service.import_from_datasets(raw_limit=body.raw_limit,
+                                                extractions_limit=body.extractions_limit)
+        except (OSError, ValueError, TypeError, AttributeError):
+            raise HTTPException(503, "Synthetic import could not finish. Check the queue before retrying.") from None
+
+
 def _draft(draft_id):
     with closing(service.get_connection()) as db:
         row = db.execute("SELECT * FROM approval_queue WHERE id=?", (draft_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Draft not found.")
-        return dict(row)
+        return _with_revision(row)
 
 
 @router.get("/{draft_id}/audit")
@@ -156,13 +215,19 @@ def audit(draft_id: int):
 
 
 def _review(draft_id, body, status):
-    # Serialize decisions within the single local API worker. The service
-    # commits the change and its history together.
+    # Check status/revision and perform the update plus audit atomically.
     with _review_lock, _db_errors():
-        if _draft(draft_id)["status"] != "Pending":
+        current = _draft(draft_id)
+        if current["status"] != "Pending":
             raise HTTPException(409, "This draft has already been decided.")
-        service.update_status(draft_id, status, edited_message=getattr(body, "draft_message", None),
-                              reviewed_by=body.reviewed_by, reviewer_note=body.reviewer_note)
+        try:
+            service.update_status(draft_id, status, edited_message=body.draft_message,
+                reviewed_by=body.reviewed_by, reviewer_note=body.reviewer_note,
+                expected_revision=body.expected_revision, require_pending=True)
+        except service.ReviewConflict:
+            raise HTTPException(409, "The draft changed. Reload and review again.") from None
+        except ValueError:
+            raise HTTPException(409, "The draft is no longer available.") from None
         return _draft(draft_id)
 
 

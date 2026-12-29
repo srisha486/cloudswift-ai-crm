@@ -1,41 +1,87 @@
-import os
 import re
 from html import escape
 from datetime import date, datetime
+from pathlib import Path
+import sys
 
 import streamlit as st
 
-try:
-    from approval_queue.approval_service import (
-        DB_PATH, PROJECT_ROOT, add_draft, get_all_drafts, get_audit_history, get_notifications,
-        import_from_datasets, init_db, sync_drafts_from_deals, update_status,
-    )
-except ModuleNotFoundError:
-    from approval_service import (
-        DB_PATH, PROJECT_ROOT, add_draft, get_all_drafts, get_audit_history, get_notifications,
-        import_from_datasets, init_db, sync_drafts_from_deals, update_status,
-    )
-
-
-# Dataset locations are used only when the user explicitly starts a dataset import.
-_raw_candidates = [
-    "data/synthetic/raw_conversations_2.json",
-    "data/synthetic/raw_conversations.json",
-]
-_chosen_raw = next(
-    (p for p in _raw_candidates if os.path.exists(os.path.join(PROJECT_ROOT, p))),
-    _raw_candidates[0],
-)
-DATASET_PATHS = {
-    "duplicate_json_path": "data/synthetic/duplicate_test_cases.json",
-    "extractions_json_path": "data/synthetic/expected_extractions.json",
-    "raw_conversations_path": _chosen_raw,
-}
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+from cloudswift_api import ApiError, get_api_url, request_json
+from crm_frontend import render_live_read
 
 st.set_page_config(page_title="CloudSwift · Approval Queue", layout="wide")
+try:
+    API = get_api_url()
+except ValueError as exc:
+    st.error(str(exc))
+    st.stop()
 
-# Safe startup: schema creation/migration only. No seed, sync, import, or row deletion.
-init_db()
+
+def _load_drafts():
+    response = request_json("GET", "/approvals", api_url=API)
+    if (not isinstance(response, dict) or not isinstance(response.get("drafts"), list)
+            or any(not isinstance(d, dict) or type(d.get("id")) is not int
+                   or not isinstance(d.get("revision"), str) for d in response["drafts"])):
+        raise ApiError("Invalid approval queue response.")
+    return response["drafts"]
+
+
+def get_notifications(drafts, days_threshold=2):
+    # Presentation-only computation from API rows; no DB access.
+    today = date.today()
+    overdue, due_soon = [], []
+    for draft in drafts:
+        if draft.get("status") != "Pending" or not draft.get("due_date"):
+            continue
+        try:
+            delta = (date.fromisoformat(str(draft["due_date"])[:10]) - today).days
+        except ValueError:
+            continue
+        if delta < 0:
+            overdue.append((draft, abs(delta)))
+        elif delta <= days_threshold:
+            due_soon.append((draft, delta))
+    return {"overdue": overdue, "due_soon": due_soon}
+
+
+def _render_live_queue(drafts):
+    alerts = get_notifications(drafts)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Pending Review", sum(d.get("status") == "Pending" for d in drafts))
+    m2.metric("Approved", sum(d.get("status") == "Approved" for d in drafts))
+    m3.metric("Rejected", sum(d.get("status") == "Rejected" for d in drafts))
+    m4.metric("Deadline Alerts", len(alerts["overdue"]) + len(alerts["due_soon"]))
+    with st.expander("Live queue overview", expanded=True):
+        if not drafts:
+            st.info("No drafts in the shared queue.")
+        else:
+            st.dataframe([{"ID": d["id"], "Deal": d.get("deal_name"),
+                "Recipient": d.get("recipient"), "Score": d.get("deal_score"),
+                "Risk": d.get("risk_status"), "Status": d.get("status"), "Due": d.get("due_date")}
+                for d in drafts], hide_index=True, use_container_width=True)
+
+
+def _review(draft_id, action, revision, reviewer, note, edited_message=None):
+    body = {"reviewed_by": reviewer, "reviewer_note": note, "expected_revision": revision}
+    if edited_message is not None:
+        body["draft_message"] = edited_message
+    result = request_json("PUT" if action == "edit" else "POST",
+                          f"/approvals/{draft_id}/{action}", api_url=API, json_body=body)
+    expected = {"edit": "Pending", "approve": "Approved", "reject": "Rejected"}[action]
+    if not isinstance(result, dict) or result.get("id") != draft_id or result.get("status") != expected:
+        raise ApiError("Could not confirm the decision. Reload the queue before retrying.")
+    return result
+
+
+def _reload_review_cards():
+    st.session_state["queue_review_snapshots"] = {}
+    st.session_state["queue_editor_epoch"] = st.session_state.get("queue_editor_epoch", 0) + 1
+    for key in list(st.session_state):
+        if str(key).startswith("editing_"):
+            st.session_state.pop(key, None)
 
 
 # ------------------------------ Styling ------------------------------
@@ -212,14 +258,28 @@ for key, default in {
 
 
 # ------------------------------ Load queue ------------------------------
-all_drafts = get_all_drafts()
+if st.session_state.get("queue_api_url") != API:
+    _reload_review_cards()
+    st.session_state.pop("queue_snapshot", None)
+    for key in ("last_sync_report", "top_update_notice", "active_reviewer",
+                "queue_focus_id", "new_deal_name", "new_recipient", "new_draft_message",
+                "new_risk_explanation", "queue_qa_confirm"):
+        st.session_state.pop(key, None)
+    st.session_state["queue_api_url"] = API
+try:
+    all_drafts = _load_drafts()
+except (ApiError, ValueError) as exc:
+    st.error(str(exc))
+    st.button("Retry connection", key="queue_retry")
+    st.stop()
+review_snapshots = st.session_state.setdefault("queue_review_snapshots", {})
 alerts = get_notifications(all_drafts, days_threshold=2)
 overdue_list = alerts["overdue"]
 due_soon_list = alerts["due_soon"]
 total_alerts = len(overdue_list) + len(due_soon_list)
 
 current_snapshot = tuple(
-    (d.get("id"), d.get("status"), d.get("updated_at")) for d in all_drafts
+    (d.get("id"), d.get("status"), d.get("revision")) for d in all_drafts
 )
 if "queue_snapshot" not in st.session_state:
     st.session_state["queue_snapshot"] = current_snapshot
@@ -228,7 +288,7 @@ elif current_snapshot != st.session_state["queue_snapshot"]:
     new_count = sum(1 for d in all_drafts if d.get("id") not in previous)
     updated_count = sum(
         1 for d in all_drafts
-        if d.get("id") in previous and previous[d.get("id")] != (d.get("status"), d.get("updated_at"))
+        if d.get("id") in previous and previous[d.get("id")] != (d.get("status"), d.get("revision"))
     )
     changes = []
     if new_count:
@@ -245,7 +305,7 @@ left, pill, bell = st.columns([6.5, 1.3, 1.2])
 with left:
     st.markdown('<div class="cs-brand">☁️ CloudSwift</div>', unsafe_allow_html=True)
 with pill:
-    st.markdown('<div class="cs-pill-connected"><span class="cs-dot"></span> DB connected</div>', unsafe_allow_html=True)
+    st.markdown('<div class="cs-pill-connected"><span class="cs-dot"></span> API connected</div>', unsafe_allow_html=True)
 with bell:
     with st.popover(f"🔔 {total_alerts}", use_container_width=True):
         if not total_alerts:
@@ -310,35 +370,38 @@ with st.sidebar:
 
     st.divider()
     st.subheader("Data & Sync")
-    st.caption(f"Database file: `{os.path.basename(DB_PATH)}`")
-    st.caption("The queue uses the shared CRM database. Sync actions below are manual.")
+    st.caption("Shared CRM backend. Sync actions below are explicit.")
 
     if st.button("🔄 Sync From Shared Deals", use_container_width=True):
         try:
-            created = sync_drafts_from_deals()
+            result = request_json("POST", "/approvals/sync", api_url=API, timeout=(4, 120))
+            created = result["created"]
             if created:
                 st.session_state["top_update_notice"] = f"Generated {created} new draft(s) from shared deals."
             else:
                 st.info("No new shared deals were found to draft.")
-        except Exception as exc:
+            st.rerun()
+        except (ApiError, KeyError, TypeError) as exc:
             st.error(f"Shared-deal sync failed: {exc}")
-        st.rerun()
 
     st.divider()
-    st.caption("Synthetic datasets (seed / QA only):")
+    st.caption("Synthetic datasets (local QA only; server must enable CLOUDSWIFT_ALLOW_QA_IMPORT=1):")
+    qa_confirm = st.checkbox("Confirm this is a synthetic QA database", key="queue_qa_confirm")
     sync_all = st.checkbox("Import all rows (no cap)", value=True)
     raw_cap = None if sync_all else st.number_input("Raw conversations limit", min_value=1, max_value=200, value=12)
     ext_cap = None if sync_all else st.number_input("Extractions limit", min_value=1, max_value=200, value=10)
 
-    if st.button("✦ Sync All 3 Datasets", use_container_width=True, type="primary"):
+    if st.button("✦ Sync All 3 Datasets", use_container_width=True, type="primary", disabled=not qa_confirm):
         try:
-            report = import_from_datasets(**DATASET_PATHS, raw_limit=raw_cap, extractions_limit=ext_cap)
+            report = request_json("POST", "/approvals/import-synthetic", api_url=API, timeout=(4, 300),
+                json_body={"confirm_synthetic_qa": qa_confirm, "raw_limit": raw_cap,
+                           "extractions_limit": ext_cap})
             st.session_state["last_sync_report"] = report
             if report["imported"]:
                 st.session_state["top_update_notice"] = f"Imported {report['imported']} synthetic QA draft(s)."
-        except Exception as exc:
+            st.rerun()
+        except (ApiError, KeyError, TypeError) as exc:
             st.error(f"Dataset import failed: {exc}")
-        st.rerun()
 
     report = st.session_state.get("last_sync_report")
     if report:
@@ -353,15 +416,9 @@ with st.sidebar:
 
 
 # ------------------------------ Dashboard metrics ------------------------------
-pending_count = sum(1 for d in all_drafts if d.get("status") == "Pending")
-approved_count = sum(1 for d in all_drafts if d.get("status") == "Approved")
-rejected_count = sum(1 for d in all_drafts if d.get("status") == "Rejected")
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Pending Review", pending_count)
-m2.metric("Approved", approved_count)
-m3.metric("Rejected", rejected_count)
-m4.metric("Deadline Alerts", total_alerts)
-
+render_live_read(_load_drafts, _render_live_queue, key="queue_live_refresh")
+st.caption("Live queue overview updates automatically. Refresh review cards to load new drafts or discard stale edits.")
+st.button("Refresh review cards", on_click=_reload_review_cards, key="queue_refresh_cards")
 
 # ------------------------------ New draft ------------------------------
 with st.expander("+ New Draft"):
@@ -387,15 +444,18 @@ with st.expander("+ New Draft"):
             st.warning("Fill in Deal Name, Recipient, and Draft Message.")
         else:
             try:
-                new_id = add_draft(
-                    deal_name.strip(), recipient.strip(), draft_text.strip(),
-                    channel=channel, deal_score=int(deal_score), risk_status=risk_status,
-                    risk_explanation=risk_explanation.strip(),
-                    due_date=due_date_val.strftime("%Y-%m-%d"),
-                )
+                created = request_json("POST", "/approvals", api_url=API, json_body={
+                    "deal_name": deal_name.strip(), "recipient": recipient.strip(),
+                    "draft_message": draft_text.strip(), "channel": channel,
+                    "deal_score": int(deal_score), "risk_status": risk_status,
+                    "risk_explanation": risk_explanation.strip(), "due_date": due_date_val.isoformat(),
+                })
+                if not isinstance(created, dict) or type(created.get("id")) is not int or created.get("status") != "Pending":
+                    raise ApiError("Could not confirm draft creation. Check the queue before retrying.")
+                new_id = created["id"]
                 st.session_state["top_update_notice"] = f"New draft added for {recipient.strip()} (ID {new_id})."
                 st.rerun()
-            except Exception as exc:
+            except (ApiError, ValueError) as exc:
                 st.error(f"Could not add the draft: {exc}")
 
 
@@ -506,8 +566,11 @@ for index in range(0, len(page_drafts), 2):
             explanation = item.get("risk_explanation") or "No explanation available yet."
             draft_id = int(item["id"])
             edit_key = f"editing_{draft_id}"
-            note_key = f"review_note_{draft_id}"
-            msg_key = f"edited_message_{draft_id}"
+            epoch = st.session_state.get("queue_editor_epoch", 0)
+            note_key = f"review_note_{draft_id}_{epoch}"
+            msg_key = f"edited_message_{draft_id}_{epoch}"
+            baseline = review_snapshots.setdefault(draft_id, item["revision"])
+            stale_review = baseline != item["revision"]
 
             with st.container(border=True):
                 header_html = (
@@ -525,9 +588,11 @@ for index in range(0, len(page_drafts), 2):
                 st.markdown(header_html, unsafe_allow_html=True)
 
                 if item.get("status") == "Pending":
+                    if stale_review:
+                        st.warning("This draft changed. Refresh review cards before saving or deciding.")
                     if st.session_state.get(edit_key, False):
                         edited_message = st.text_area(
-                            "Edit message", value=body_text, key=msg_key, height=88,
+                            "Edit message", value=item.get("draft_message") or "", key=msg_key, height=88,
                             label_visibility="collapsed",
                         )
                     else:
@@ -535,7 +600,7 @@ for index in range(0, len(page_drafts), 2):
                             f'<div class="cs-msg-block">{escape(str(body_text))}</div>',
                             unsafe_allow_html=True,
                         )
-                        edited_message = body_text
+                        edited_message = None
 
                     reviewer = st.session_state.get("active_reviewer", "").strip()
                     reviewer_note = st.text_input(
@@ -545,49 +610,52 @@ for index in range(0, len(page_drafts), 2):
 
                     a1, a2, a3 = st.columns(3)
                     with a1:
-                        if st.button("✦ Approve", key=f"approve_{draft_id}", type="primary", use_container_width=True):
+                        if st.button("✦ Approve", key=f"approve_{draft_id}", type="primary", use_container_width=True, disabled=stale_review):
                             if not reviewer.strip():
                                 st.error("Enter your name once in the sidebar before approving.")
                             else:
                                 try:
-                                    update_status(draft_id, "Approved", edited_message, reviewer, reviewer_note)
+                                    _review(draft_id, "approve", baseline, reviewer, reviewer_note, edited_message)
+                                    review_snapshots.pop(draft_id, None)
                                     st.session_state[edit_key] = False
                                     st.session_state["top_update_notice"] = f"Approved {title} — manual send only."
                                     st.rerun()
-                                except Exception as exc:
+                                except (ApiError, ValueError, KeyError, TypeError) as exc:
                                     st.error(f"Could not approve this draft: {exc}")
 
                     with a2:
                         button_label = "Save" if st.session_state.get(edit_key, False) else "Edit"
-                        if st.button(button_label, key=f"edit_{draft_id}", use_container_width=True):
+                        if st.button(button_label, key=f"edit_{draft_id}", use_container_width=True, disabled=stale_review):
                             if st.session_state.get(edit_key, False):
                                 if not reviewer.strip():
                                     st.error("Enter your name once in the sidebar before saving edits.")
                                 else:
                                     try:
-                                        update_status(draft_id, "Pending", edited_message, reviewer, reviewer_note)
+                                        _review(draft_id, "edit", baseline, reviewer, reviewer_note, edited_message)
+                                        review_snapshots.pop(draft_id, None)
                                         st.session_state[edit_key] = False
                                         st.session_state["top_update_notice"] = f"Saved changes to {title}."
                                         st.rerun()
-                                    except Exception as exc:
+                                    except (ApiError, ValueError, KeyError, TypeError) as exc:
                                         st.error(f"Could not save the draft: {exc}")
                             else:
                                 st.session_state[edit_key] = True
                                 st.rerun()
 
                     with a3:
-                        if st.button("Reject", key=f"reject_{draft_id}", use_container_width=True):
+                        if st.button("Reject", key=f"reject_{draft_id}", use_container_width=True, disabled=stale_review):
                             if not reviewer.strip():
                                 st.error("Enter your name once in the sidebar before rejecting.")
                             elif not reviewer_note.strip():
                                 st.error("Add a rejection reason before rejecting.")
                             else:
                                 try:
-                                    update_status(draft_id, "Rejected", edited_message, reviewer, reviewer_note)
+                                    _review(draft_id, "reject", baseline, reviewer, reviewer_note, edited_message)
+                                    review_snapshots.pop(draft_id, None)
                                     st.session_state[edit_key] = False
                                     st.session_state["top_update_notice"] = f"Rejected {title}."
                                     st.rerun()
-                                except Exception as exc:
+                                except (ApiError, ValueError, KeyError, TypeError) as exc:
                                     st.error(f"Could not reject this draft: {exc}")
 
                     st.caption("Human-in-the-loop only — messages are never sent automatically.")
@@ -606,13 +674,13 @@ if focus_only and focus_id is not None and not drafts:
     st.warning("The selected notification draft could not be found. It may have been removed.")
 
 
-    # ------------------------------ Manager Audit History ------------------------------
+# ------------------------------ Manager Audit History ------------------------------
 st.divider()
 st.subheader("📋 Manager Audit History")
 
 with st.expander("View all reviewer activity", expanded=False):
     try:
-        audit_events = get_audit_history(limit=500)
+        audit_events = request_json("GET", "/approvals/audit", api_url=API, params={"limit": 500})
 
         if not audit_events:
             st.info("No audit activity recorded yet. New draft activity will appear here.")
@@ -638,5 +706,5 @@ with st.expander("View all reviewer activity", expanded=False):
 
             st.caption(f"Showing {len(audit_events)} most recent audit events.")
 
-    except Exception as exc:
+    except (ApiError, ValueError, KeyError, TypeError) as exc:
         st.error(f"Could not load audit history: {exc}")

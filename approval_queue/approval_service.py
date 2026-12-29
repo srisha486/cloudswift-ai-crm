@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import json
 import os
 import re
@@ -279,7 +280,17 @@ def search_drafts_fuzzy(query="", status_filter="All", risk_filter="All",
         if not q or _fuzzy_score(q, draft) >= threshold
     ]
 
-def update_status(draft_id, new_status, edited_message=None, reviewed_by="", reviewer_note=""):
+class ReviewConflict(Exception):
+    """The pending draft changed since the reviewer opened it."""
+
+
+def draft_revision(row):
+    return hashlib.sha256(json.dumps(dict(row), sort_keys=True, ensure_ascii=False,
+                                     default=str).encode("utf-8")).hexdigest()
+
+
+def update_status(draft_id, new_status, edited_message=None, reviewed_by="", reviewer_note="",
+                  *, expected_revision=None, require_pending=False):
     if new_status not in ("Pending", "Approved", "Rejected"):
         raise ValueError("Invalid draft status.")
 
@@ -291,15 +302,19 @@ def update_status(draft_id, new_status, edited_message=None, reviewed_by="", rev
     try:
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
 
-        # Read the existing draft before changing it.
+        # Compare and update in the same SQLite write transaction.
+        conn.execute("BEGIN IMMEDIATE")
         old_draft = conn.execute("""
-            SELECT deal_name, draft_message, status
+            SELECT *
             FROM approval_queue
             WHERE id = ?
         """, (draft_id,)).fetchone()
 
         if old_draft is None:
             raise ValueError(f"Draft {draft_id} was not found.")
+        if (require_pending and old_draft["status"] != "Pending"
+                or expected_revision is not None and draft_revision(old_draft) != expected_revision):
+            raise ReviewConflict("Draft changed; reload and review again.")
 
         old_message = old_draft["draft_message"] or ""
         new_message = (

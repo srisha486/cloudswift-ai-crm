@@ -11,16 +11,11 @@ if str(ROOT_DIR) not in sys.path:
 
 import streamlit as st
 
-from client_memory.memory_service import (
-    NOT_FOUND_TEXT,
-    ask_client_memory,
-    get_gemini_model,
-    has_live_gemini,
-    load_clients_and_conversations,
-    sync_from_paste_feed,
-    sync_memory_index,
-)
-from client_memory.memory_store import ClientMemoryStore
+from urllib.parse import quote
+from cloudswift_api import ApiError, get_api_url, request_json
+from crm_frontend import render_live_read
+
+NOT_FOUND_TEXT = "Not found in client records."
 
 st.set_page_config(page_title="CloudSwift — Cited Client Memory", layout="wide")
 
@@ -371,33 +366,45 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
     return "Stakeholder"
 
 
-@st.cache_resource
-def get_cached_store() -> ClientMemoryStore:
-    store = ClientMemoryStore()
-    if store.count() == 0:
-        sync_memory_index(store=store)
-    return store
+def _overview(api_url):
+    data = request_json("GET", "/memory/overview", api_url=api_url, timeout=(4, 15))
+    if (not isinstance(data, dict) or data.get("source") != "sqlite"
+            or not isinstance(data.get("clients"), list)
+            or any(type(data.get(k)) is not int or data[k] < 0
+                   for k in ("conversation_count", "indexed_chunks"))):
+        raise ApiError("Live memory records unavailable. No sample data substituted.")
+    return data
+
+
+def _render_overview(data):
+    clients = data["clients"]
+    k1, k2, k3 = st.columns(3)
+    k1.metric("CRM Clients", len(clients))
+    k2.metric("Linked Conversations", data["conversation_count"])
+    k3.metric("ChromaDB Chunks", data["indexed_chunks"])
+    with st.expander("Live client list", expanded=False):
+        if not clients:
+            st.info("No CRM clients yet.")
+        else:
+            st.dataframe([{"Client ID": c["client_id"], "Name": c.get("full_name"),
+                           "Company": c.get("company_name")} for c in clients],
+                         hide_index=True, use_container_width=True)
 
 
 _inject_cloudswift_css()
-
-store = get_cached_store()
-if "paste_sync_version" not in st.session_state:
-    st.session_state["paste_sync_version"] = 0
-
-sync_error: str | None = None
 try:
-    _sync_res = sync_from_paste_feed(
-        last_version=int(st.session_state["paste_sync_version"]),
-        store=store,
-    )
-    st.session_state["paste_sync_version"] = _sync_res.get(
-        "last_version", st.session_state["paste_sync_version"]
-    )
-except Exception as exc:
-    sync_error = str(exc)
-
-clients, conversations, data_source = load_clients_and_conversations()
+    API = get_api_url()
+    details = _overview(API)
+except (ApiError, ValueError) as exc:
+    st.error(str(exc))
+    st.button("Retry connection", key="memory_retry")
+    st.stop()
+clients = details["clients"]
+data_source = details["source"]
+if st.session_state.get("memory_api_url") != API:
+    for key in ("last_selected_cid", "memory_question", "memory_selected_cid", "sync_notice"):
+        st.session_state.pop(key, None)
+    st.session_state["memory_api_url"] = API
 
 # Top CloudSwift Header Bar (matches Paste-to-Record & Approval Queue)
 hdr_left, hdr_right = st.columns([4, 2])
@@ -414,18 +421,23 @@ with hdr_right:
     st.markdown(
         f"""
         <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:0.4rem;">
-            <span class="cs-status-pill"><span class="cs-status-dot"></span>DB connected · {len(clients)} clients</span>
+            <span class="cs-status-pill"><span class="cs-status-dot"></span>API connected</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 if st.button("↻ Sync New Records", key="top_sync_btn", use_container_width=True):
-    feed_res = sync_from_paste_feed(last_version=0, store=store)
-    idx_res = sync_memory_index(store=store, force_reset=False)
-    st.session_state["sync_notice"] = (
-        f"Synced: {feed_res.get('processed', 0)} new paste event(s), "
-        f"{idx_res.get('conversations_indexed', 0)} conversation(s) indexed."
-    )
+    try:
+        with st.spinner("Synchronizing on the backend..."):
+            report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
+        st.session_state["sync_notice"] = (
+            f"Synced: {report['paste_sync']['processed']} new paste event(s), "
+            f"{report['index_sync']['conversations_indexed']} conversation(s) indexed."
+        )
+        st.rerun()
+    except (ApiError, KeyError, TypeError) as exc:
+        st.error(str(exc))
+if st.button("Refresh client selector", key="memory_selector_refresh"):
     st.rerun()
 
 if st.session_state.get("sync_notice"):
@@ -444,13 +456,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if sync_error:
-    st.warning(f"Paste-feed sync notice: {sync_error}")
-
-k1, k2, k3 = st.columns(3)
-k1.metric("Clients Indexed", len(clients))
-k2.metric("Linked Conversations", len(conversations))
-k3.metric("ChromaDB Chunks", store.count())
+render_live_read(lambda: _overview(API), _render_overview, key="memory_overview_refresh")
+st.caption("Live counts and client list update automatically. Refresh client selector to choose new clients.")
 
 st.markdown(
     '<div class="cs-badges">'
@@ -464,37 +471,41 @@ st.markdown(
 # Clean left sidebar (Data & Sync only)
 with st.sidebar:
     st.subheader("Data & Sync")
-    if has_live_gemini():
-        st.success(f"Gemini Live ({get_gemini_model()})")
+    if details.get("ai_mode") == "gemini":
+        st.success(f"Gemini Live ({details.get('gemini_model', 'configured')})")
     else:
-        st.warning("Fallback Mode (set GEMINI_API_KEY in .env)")
+        st.warning("Backend is in fallback mode. Configure its Gemini key on the server.")
 
     st.markdown(
         f"""
         <div class="sb-grid">
             <div class="sb-stat"><small>Source</small><strong>{escape(str(data_source))}</strong></div>
             <div class="sb-stat"><small>Clients</small><strong>{len(clients)}</strong></div>
-            <div class="sb-stat"><small>Conversations</small><strong>{len(conversations)}</strong></div>
-            <div class="sb-stat"><small>Vectors</small><strong>{store.count()}</strong></div>
+            <div class="sb-stat"><small>Conversations</small><strong>{details["conversation_count"]}</strong></div>
+            <div class="sb-stat"><small>Vectors</small><strong>{details["indexed_chunks"]}</strong></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    if st.button("Rebuild ChromaDB Index", use_container_width=True):
-        with st.spinner("Re-indexing client conversations into ChromaDB..."):
-            stats = sync_memory_index(store=store, force_reset=True)
-            st.success(
-                f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks)."
-            )
+    confirm_rebuild = st.checkbox("Confirm full index rebuild", key="memory_confirm_rebuild")
+    if st.button("Rebuild ChromaDB Index", use_container_width=True, disabled=not confirm_rebuild):
+        try:
+            with st.spinner("Re-indexing on the backend..."):
+                stats = request_json("POST", "/memory/index", params={"reset": True},
+                                     api_url=API, timeout=(4, 300))
+            st.session_state["sync_notice"] = (
+                f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks).")
             st.rerun()
+        except (ApiError, KeyError, TypeError) as exc:
+            st.error(str(exc))
 
 if not clients:
     st.info("No client records found yet. Add conversations in Paste-to-Record first.")
     st.stop()
 
 client_options = {
-    f"{c.get('full_name') or 'Unknown'} — {c.get('company_name') or 'Independent'} [{c['client_id']}]": c
+    c["client_id"]: c
     for c in clients
 }
 
@@ -504,12 +515,28 @@ st.markdown(
     unsafe_allow_html=True,
 )
 with st.container():
-    selected_label = st.selectbox("Select Client", list(client_options.keys()))
-    selected_client = client_options[selected_label]
-    selected_cid = selected_client["client_id"]
-    selected_name = selected_client.get("full_name") or selected_cid
-    client_msgs = [c for c in conversations if c.get("client_id") == selected_cid]
+    selected_cid = st.selectbox("Select Client", list(client_options),
+        format_func=lambda cid: f"{client_options[cid].get('full_name') or 'Unknown'} — "
+                                f"{client_options[cid].get('company_name') or 'Independent'} [{cid}]",
+        key="memory_selected_cid")
+    selected_name = client_options[selected_cid].get("full_name") or selected_cid
 
+
+def _client_history():
+    payload = request_json("GET", "/memory/" + quote(selected_cid, safe="") + "/conversations", api_url=API)
+    if (not isinstance(payload, dict) or payload.get("source") != "sqlite"
+            or payload.get("client_id") != selected_cid or not isinstance(payload.get("client"), dict)
+            or payload["client"].get("client_id") != selected_cid
+            or not isinstance(payload.get("conversations"), list)
+            or any(not isinstance(row, dict) or row.get("client_id") != selected_cid
+                   for row in payload["conversations"])):
+        raise ApiError("Invalid client history response.")
+    return payload
+
+
+def _render_history(payload):
+    selected_client = payload["client"]
+    client_msgs = payload["conversations"]
     c_role = resolve_client_role(selected_client, client_msgs)
     c_company = selected_client.get("company_name") or "Independent"
     c_city = selected_client.get("city") or selected_client.get("location") or "Not listed"
@@ -551,6 +578,8 @@ with st.container():
                     unsafe_allow_html=True,
                 )
 
+render_live_read(_client_history, _render_history, key="memory_history_refresh")
+
 samples = [
     f"What is {selected_name}'s current budget?",
     f"Has {selected_name}'s budget changed?",
@@ -587,11 +616,12 @@ if st.button("Ask Client Memory", type="primary"):
     else:
         try:
             with st.spinner("Searching ChromaDB records and verifying citations..."):
-                res = ask_client_memory(
-                    client_id=selected_cid,
-                    question=question.strip(),
-                    store=store,
-                )
+                res = request_json("POST", "/memory/ask", api_url=API,
+                    json_body={"client_id": selected_cid, "question": question.strip()}, timeout=(4, 300))
+                if (not isinstance(res, dict) or res.get("data_source") != "sqlite"
+                        or res.get("client_id") != selected_cid or not isinstance(res.get("answer"), str)
+                        or not isinstance(res.get("citations"), list)):
+                    raise ApiError("Invalid client memory answer.")
 
             st.subheader("Answer")
             if res["answer"] == NOT_FOUND_TEXT:
@@ -624,5 +654,5 @@ if st.button("Ask Client Memory", type="primary"):
                         )
             elif res["answer"] != NOT_FOUND_TEXT:
                 st.info("No citation snippets returned.")
-        except Exception as exc:
+        except (ApiError, KeyError, TypeError, ValueError) as exc:
             st.error(f"Could not answer question: {exc}")
