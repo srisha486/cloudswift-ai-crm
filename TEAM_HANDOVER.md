@@ -55,11 +55,15 @@ The local tests-directory run before merging PR #31 passed 97 tests and 70 subte
 
        .\.venv\Scripts\python.exe -m pytest -q tests
 
-| Pending result | Pass / fail / notes |
+| Check | Result and evidence |
 |---|---|
-| Two concurrent API reads | Pending |
+| Two concurrent API reads | Passed. GET /scores returned HTTP 200 in 0.21 s and GET /memory/overview returned HTTP 200 in 0.20 s. |
 | Separate reviewers, themes and answers | Two themes and separate responses observed. Repeat after the Copilot fix and verify reviewer labels independently. |
-| Contrast on installed frontend | Pending |
-| Regression after patch | Pending |
+| Contrast on installed frontend | Passed. Kirthana confirmed readable text in both Light and Dark modes. |
+| Regression after patch | Passed locally. 97 tests and 70 subtests passed in 10.53 s. One ChromaDB deprecation warning. |
+
+## Before wider release
+
+Confirm the theme branch has been merged and verify the deployed version separately. On the deployed demo, test health, both themes and a synthetic lookup. Record the deployment URL, commit and reviewer.
 
 Before wider release, verify duplicate saves and concurrent writes on disposable data. Resolve any cross-session leakage before sharing access. Keep the missing due date and competition rule open until the team confirms their intended behavior.
