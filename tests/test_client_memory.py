@@ -145,7 +145,9 @@ def test_fastapi_memory_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(api_mod, "_store", test_store)
     sync_memory_index(store=test_store, force_reset=True)
 
-    client = TestClient(api_mod.app)
+    key = "m" * 43
+    monkeypatch.setenv("CLOUDSWIFT_API_KEY", key)
+    client = TestClient(api_mod.app, headers={"X-API-Key": key})
     health = client.get("/memory/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"

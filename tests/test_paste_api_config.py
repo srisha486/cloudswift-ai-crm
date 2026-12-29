@@ -67,6 +67,7 @@ class ConfigTests(unittest.TestCase):
                     client.get_api_url()
 
 
+@patch.dict(os.environ, {"CLOUDSWIFT_API_KEY": "t"*43, "CLOUDSWIFT_API_URL": "https://crm.example.test"})
 class HttpClientTests(unittest.TestCase):
     def test_health_uses_configured_url(self):
         with patch.object(client.requests, "get", return_value=response(200, {"status": "ready"})) as get:
@@ -81,7 +82,7 @@ class HttpClientTests(unittest.TestCase):
                                   {"confirm": True}, read_timeout=100)
             post.assert_called_once_with(
                 "https://crm.example.test/api/v1/ingestions/CONV-ONE/decision",
-                json={"confirm": True}, timeout=(4, 100), allow_redirects=False,
+                json={"confirm": True}, timeout=(4, 100), allow_redirects=False, headers={"X-API-Key": "t"*43},
             )
 
     def test_receipt_verified_on_configured_backend(self):
@@ -90,14 +91,14 @@ class HttpClientTests(unittest.TestCase):
                              ("CLT-ONE", "Demo Person", 1, 1))
             get.assert_called_once_with(
                 "https://crm.example.test/api/v1/ingestions/CONV-ONE/receipt",
-                timeout=(4, 10), allow_redirects=False,
+                timeout=(4, 10), allow_redirects=False, headers={"X-API-Key": "t"*43},
             )
 
     def test_explicit_missing_receipt(self):
         with patch.object(client.requests, "get", return_value=response(
             404, {"detail": "Saved conversation not found."}
         )):
-            self.assertIsNone(client.fetch_receipt(client.DEFAULT_API_URL, "CONV-ONE"))
+            self.assertIsNone(client.fetch_receipt("https://crm.example.test", "CONV-ONE"))
 
     def test_unavailable_or_invalid_receipts_are_not_success(self):
         for status, body in (
@@ -112,10 +113,10 @@ class HttpClientTests(unittest.TestCase):
                 client.requests, "get", return_value=response(status, body)
             ):
                 with self.assertRaises(client.ReceiptUnavailable):
-                    client.fetch_receipt(client.DEFAULT_API_URL, "CONV-ONE")
+                    client.fetch_receipt("https://crm.example.test", "CONV-ONE")
         with patch.object(client.requests, "get", side_effect=requests.Timeout):
             with self.assertRaises(client.ReceiptUnavailable):
-                client.fetch_receipt(client.DEFAULT_API_URL, "CONV-ONE")
+                client.fetch_receipt("https://crm.example.test", "CONV-ONE")
 
 
 class ReceiptRouteTests(unittest.TestCase):
@@ -135,7 +136,10 @@ class ReceiptRouteTests(unittest.TestCase):
         with patch.dict(sys.modules, {"database": self.db, "extraction": extraction, "main": main}):
             self.api = load_file("_receipt_test_api", ROOT / "api.py")
         self.api.get_connection = lambda: self.db.get_connection(self.db_path)
-        self.http = TestClient(self.api.app)
+        env = patch.dict(os.environ, {"CLOUDSWIFT_API_KEY":"t"*43})
+        env.start()
+        self.addCleanup(env.stop)
+        self.http = TestClient(self.api.app, headers={"X-API-Key":"t"*43})
         self.addCleanup(self.http.close)
 
     def seed(self):

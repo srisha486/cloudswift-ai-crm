@@ -1,10 +1,13 @@
 from crm_capacity import QuotaPause, quota_error
+from crm_auth import ServiceKey
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from copilot.pipeline_copilot import ask_pipeline_copilot
 
 app = FastAPI(title="CloudSwift Pipeline Copilot API")
 
+
+app.add_middleware(ServiceKey)
 
 class CopilotRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)

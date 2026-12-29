@@ -1,7 +1,7 @@
 """CloudSwift local integration entry point. Save beside the root api.py.
 Check: python central_api.py
 Run: python -m uvicorn central_api:app --host 127.0.0.1 --port 8000
-Local testing only. Add project authentication before network exposure.
+Service key required. Keep this process private.
 """
 from contextlib import closing
 from pathlib import Path
@@ -72,6 +72,8 @@ def check():
     return 0
 
 def build():
+    from crm_auth import service_key
+    service_key()  # Fail before starting the live sync worker.
     if not inspect_db(TARGET):
         raise RuntimeError("Shared database missing or incomplete. Run python central_api.py first.")
     from fastapi import Query, HTTPException, APIRouter
@@ -118,8 +120,7 @@ def build():
             app.include_router(import_module(folder+".router").router)
     from live_sync import install
     install(app, TARGET)
-    from security_limits import DemoLimits
-    app.add_middleware(DemoLimits)
+    # api.app registers ServiceKey outside DemoLimits, covering all mounted routes.
     seen=set()
     for route in app.routes:
         for method in getattr(route,"methods",()) or ():
