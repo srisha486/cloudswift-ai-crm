@@ -46,6 +46,57 @@ st.session_state.theme_mode = selected_theme
 apply_unified_theme(st.session_state.theme_mode)
 palette = get_palette(st.session_state.theme_mode)
 
+# Keep card content and editable fields readable across native Streamlit themes.
+_dark_ui = st.session_state.theme_mode == "Dark"
+if _dark_ui:
+    st.html("""<style>
+    html body .stApp [data-testid="stMain"] :is(.cs-meta-grid,.cs-msg-block,.cs-card-header,.cs-top-banner) {
+        background:#20263b !important; border-color:#58617b !important;
+    }
+    html body .stApp [data-testid="stMain"] :is(.cs-meta-grid,.cs-msg-block,.cs-card-header,.cs-top-banner,.cs-brand,.cs-title span),
+    html body .stApp [data-testid="stMain"] :is(.cs-meta-grid,.cs-card-header,.cs-msg-block,.cs-top-banner) * {
+        color:#f4f5ff !important; -webkit-text-fill-color:currentColor !important;
+        opacity:1 !important; overflow-wrap:anywhere;
+    }
+    html body .stApp [data-testid="stMain"] .cs-card-header .badge-pill {background:#393056 !important}
+    html body .stApp [data-testid="stMain"] .cs-meta-grid .cs-risk-explanation {border-color:#58617b !important}
+    html body .stApp [data-testid="stMain"] .cs-meta-grid .cs-due-label.overdue {color:#ffaaaa !important}
+    html body .stApp [data-testid="stMain"] .cs-meta-grid .cs-due-label.soon {color:#ffd18d !important}
+    </style>""")
+else:
+    st.html("""<style>
+    html body .stApp [data-testid="stMain"] :is(.cs-meta-grid,.cs-msg-block,.cs-card-header) {
+        background:#f5f6fc !important; color:#20253f !important;
+    }
+    html body .stApp [data-testid="stMain"] :is(.cs-meta-grid,.cs-msg-block,.cs-card-header) :is(span,b,.cs-card-title,.cs-risk-explanation) {
+        color:#20253f !important; -webkit-text-fill-color:currentColor !important;
+    }
+    </style>""")
+st.html("""<style>
+html body .stApp [data-testid="stMain"] .st-key-csp [data-testid="stTextArea"] textarea,
+html body .stApp [data-testid="stMain"] .st-key-csp [data-testid="stTextInput"] input {
+    background:var(--field) !important; color:var(--ink) !important;
+    -webkit-text-fill-color:var(--ink) !important; caret-color:var(--ink) !important;
+    opacity:1 !important;
+}
+html body .stApp [data-testid="stMain"] .st-key-csp [data-testid] :is(textarea,input)::placeholder {
+    color:var(--muted) !important; -webkit-text-fill-color:var(--muted) !important;
+}
+html body .stApp [data-testid="stMain"] button[kind="primary"]:enabled {
+    background:#5931bd !important; border-color:#9376ea !important;
+}
+html body .stApp [data-testid="stMain"] button[kind="primary"]:enabled,
+html body .stApp [data-testid="stMain"] button[kind="primary"]:enabled * {
+    color:white !important; -webkit-text-fill-color:white !important;
+}
+html body .stApp [data-testid="stMain"] button[kind="primary"]:enabled:hover {
+    background:#47249e !important;
+}
+html body .stApp [class*="st-key-approve_"] button p {
+    white-space:normal !important; overflow-wrap:anywhere; text-overflow:clip !important;
+}
+</style>""")
+
 st.sidebar.divider()
 
 pages = ["Home"] + list(MODULE_PATHS.keys())
