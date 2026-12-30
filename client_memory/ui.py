@@ -311,6 +311,40 @@ def _inject_cloudswift_css() -> None:
                 border-left-color: #A78BFA !important;
             }
         }
+        /* Streamlit Dark theme support (works even when OS is Light) */
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-card-header,
+        .stApp[data-theme="dark"] .cs-card-header {
+            background: linear-gradient(90deg, #2D1F5E 0%, #1E173B 100%) !important;
+            color: #F5F3FF !important;
+            -webkit-text-fill-color: #F5F3FF !important;
+            border-color: rgba(167, 139, 250, 0.45) !important;
+            border-left-color: #A78BFA !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .client-cell,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .sb-stat,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .msg-row,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .answer-box {
+            background: #171326;
+            color: #F5F3FF;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .citation-quote {
+            color: #EDE9FE;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-wa {
+            background: #14532D !important;
+            color: #DCFCE7 !important;
+            border-color: #22C55E !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-em {
+            background: #1E3A8A !important;
+            color: #DBEAFE !important;
+            border-color: #60A5FA !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-call {
+            background: #4C1D95 !important;
+            color: #F3E8FF !important;
+            border-color: #C084FC !important;
+        }
         @media (max-width: 768px) {
             .client-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -388,7 +422,7 @@ def _render_overview(data):
         else:
             st.dataframe([{"Client ID": c["client_id"], "Name": c.get("full_name"),
                            "Company": c.get("company_name")} for c in clients],
-                         hide_index=True, use_container_width=True)
+                         hide_index=True, width="stretch")
 
 
 _inject_cloudswift_css()
@@ -426,7 +460,7 @@ with hdr_right:
         """,
         unsafe_allow_html=True,
     )
-if st.button("↻ Sync New Records", key="top_sync_btn", use_container_width=True):
+if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
     try:
         with st.spinner("Synchronizing on the backend..."):
             report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
@@ -489,7 +523,7 @@ with st.sidebar:
     )
 
     confirm_rebuild = st.checkbox("Confirm full index rebuild", key="memory_confirm_rebuild")
-    if st.button("Rebuild ChromaDB Index", use_container_width=True, disabled=not confirm_rebuild):
+    if st.button("Rebuild ChromaDB Index", width="stretch", disabled=not confirm_rebuild):
         try:
             with st.spinner("Re-indexing on the backend..."):
                 stats = request_json("POST", "/memory/index", params={"reset": True},
@@ -503,6 +537,14 @@ with st.sidebar:
 if not clients:
     st.info("No client records found yet. Add conversations in Paste-to-Record first.")
     st.stop()
+
+try:
+    live_details = _overview(API)
+    clients = live_details["clients"]
+    details = live_details
+    data_source = live_details["source"]
+except ApiError:
+    st.caption("Showing last loaded client list; live selector refresh unavailable.")
 
 client_options = {
     c["client_id"]: c
@@ -601,7 +643,7 @@ st.markdown(
 )
 btn_cols = st.columns(2)
 for idx, sample_q in enumerate(samples):
-    if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", use_container_width=True):
+    if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", width="stretch"):
         st.session_state.memory_question = sample_q
 
 question = st.text_input(
