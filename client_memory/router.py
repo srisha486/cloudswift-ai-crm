@@ -180,3 +180,4 @@ def rebuild_memory_index(reset: bool = False):
         store=get_store(),
         force_reset=reset, sqlite_only=True
     )
+
