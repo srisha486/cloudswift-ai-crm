@@ -4,6 +4,7 @@ from html import escape
 from pathlib import Path
 import re
 import sys
+from urllib.parse import quote
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -11,13 +12,75 @@ if str(ROOT_DIR) not in sys.path:
 
 import streamlit as st
 
-from urllib.parse import quote
 from cloudswift_api import ApiError, get_api_url, request_json
 from crm_frontend import render_live_read
 
 NOT_FOUND_TEXT = "Not found in client records."
+CHANNEL_OPTIONS = ("All", "WhatsApp", "Email", "Call Notes")
 
 st.set_page_config(page_title="CloudSwift — Cited Client Memory", layout="wide")
+
+
+def _normalize_channel(value: object) -> str:
+    """Normalize channel strings so WhatsApp/Email/Call Notes match consistently."""
+    cleaned = re.sub(r"\s+", " ", str(value or "").strip()).lower()
+    if cleaned in {"whatsapp", "wa"}:
+        return "whatsapp"
+    if cleaned in {"email", "mail"}:
+        return "email"
+    if cleaned in {"call notes", "call_notes", "call", "calls"}:
+        return "call notes"
+    return cleaned
+
+
+def _display_channel(value: object) -> str:
+    norm = _normalize_channel(value)
+    return {
+        "whatsapp": "WhatsApp",
+        "email": "Email",
+        "call notes": "Call Notes",
+    }.get(norm, str(value or "Unknown").strip() or "Unknown")
+
+
+def _get_channel_client_ids(client_ids: list[str], api_url: str, version: int) -> dict[str, set[str]]:
+    """Map normalized channel -> set of client_ids with conversations in that channel."""
+    cache_key = "memory_channel_client_map"
+    cached = st.session_state.get(cache_key)
+    if (
+        isinstance(cached, dict)
+        and cached.get("api_url") == api_url
+        and cached.get("version") == version
+        and cached.get("client_ids") == client_ids
+    ):
+        return cached["map"]
+
+    channel_map: dict[str, set[str]] = {
+        "whatsapp": set(),
+        "email": set(),
+        "call notes": set(),
+    }
+    for cid in client_ids:
+        try:
+            payload = request_json(
+                "GET",
+                "/memory/" + quote(cid, safe="") + "/conversations",
+                api_url=api_url,
+                timeout=(4, 15),
+            )
+            for msg in payload.get("conversations") or []:
+                norm = _normalize_channel(msg.get("channel"))
+                if norm in channel_map:
+                    channel_map[norm].add(cid)
+        except ApiError:
+            return {}
+
+    st.session_state[cache_key] = {
+        "api_url": api_url,
+        "version": version,
+        "client_ids": list(client_ids),
+        "map": channel_map,
+    }
+    return channel_map
 
 
 def _inject_cloudswift_css() -> None:
@@ -26,6 +89,17 @@ def _inject_cloudswift_css() -> None:
         """
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;0,9..144,800;1,9..144,700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+        html {
+            scroll-behavior: smooth;
+        }
+        .cs-anchor {
+            display: block;
+            position: relative;
+            top: -76px;
+            visibility: hidden;
+            height: 0;
+        }
 
         .stApp [data-testid="stMainBlockContainer"] {
             max-width: 1180px;
@@ -113,29 +187,48 @@ def _inject_cloudswift_css() -> None:
             display: inline-block;
         }
 
-        /* 3-Step Indicator */
+        /* Interactive 3-Step Jump Links */
         .cs-steps {
             display: flex;
             align-items: center;
             gap: 0.65rem;
-            margin: 0.55rem 0 1.25rem 0;
+            margin: 0.55rem 0 1rem 0;
             flex-wrap: wrap;
             font-size: 0.88rem;
             font-weight: 700;
+        }
+        .cs-step-link {
+            display: inline-flex;
+            align-items: center;
+            text-decoration: none !important;
+            padding: 0.34rem 0.78rem;
+            border-radius: 999px;
+            border: 1.5px solid rgba(124, 58, 237, 0.35);
+            background: #F5F3FF;
+            color: #1E1B4B !important;
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .cs-step-link:hover {
+            transform: translateY(-1px);
+            border-color: #5B21B6;
         }
         .cs-step-num {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 25px;
-            height: 25px;
+            width: 22px;
+            height: 22px;
             border-radius: 50%;
             border: 1.5px solid rgba(124, 58, 237, 0.45);
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 700;
-            margin-right: 0.38rem;
+            margin-right: 0.42rem;
             background: #EDE9FE;
             color: #1E1B4B !important;
+        }
+        .cs-step-active {
+            background: #FEF9C3;
+            border-color: #14121D;
         }
         .cs-step-active .cs-step-num {
             background: #FACC15;
@@ -143,7 +236,7 @@ def _inject_cloudswift_css() -> None:
             border-color: #14121D;
         }
         .cs-step-line {
-            width: 28px;
+            width: 24px;
             height: 2px;
             background: rgba(124, 58, 237, 0.35);
         }
@@ -184,26 +277,6 @@ def _inject_cloudswift_css() -> None:
             justify-content: space-between;
             margin-top: 0.75rem;
         }
-
-        /* Badges (explicit pills + borders) */
-        .cs-badges {
-            display: flex;
-            gap: 0.5rem;
-            margin: 0.4rem 0 0.95rem 0;
-            flex-wrap: wrap;
-        }
-        .cs-badge {
-            display: inline-flex;
-            align-items: center;
-            padding: 0.28rem 0.85rem;
-            border-radius: 999px;
-            font-size: 0.75rem;
-            font-weight: 700;
-            border: 1.5px solid transparent;
-        }
-        .cs-wa { background: #DCFCE7 !important; color: #166534 !important; border-color: #16A34A !important; }
-        .cs-em { background: #DBEAFE !important; color: #1E40AF !important; border-color: #2563EB !important; }
-        .cs-call { background: #F3E8FF !important; color: #6B21A8 !important; border-color: #9333EA !important; }
 
         /* Client Profile Grid */
         .client-grid {
@@ -301,7 +374,61 @@ def _inject_cloudswift_css() -> None:
             line-height: 1.28 !important;
         }
 
-        /* Dark-mode header override so lavender bar stays readable when 3-dots Dark is active */
+        /* Channel filter buttons only (key-scoped, never sample questions) */
+        [class*="st-key-channel_filter_all"] button[kind="secondary"] {
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
+            -webkit-text-fill-color: #0F172A !important;
+            border: 1.5px solid #64748B !important;
+        }
+        [class*="st-key-channel_filter_all"] button[kind="primary"] {
+            background: #334155 !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #0F172A !important;
+            box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.45) !important;
+        }
+        [class*="st-key-channel_filter_whatsapp"] button[kind="secondary"] {
+            background: #DCFCE7 !important;
+            color: #14532D !important;
+            -webkit-text-fill-color: #14532D !important;
+            border: 1.5px solid #16A34A !important;
+        }
+        [class*="st-key-channel_filter_whatsapp"] button[kind="primary"] {
+            background: #16A34A !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #14532D !important;
+            box-shadow: 0 4px 12px -4px rgba(22, 163, 74, 0.55) !important;
+        }
+        [class*="st-key-channel_filter_email"] button[kind="secondary"] {
+            background: #DBEAFE !important;
+            color: #1E3A8A !important;
+            -webkit-text-fill-color: #1E3A8A !important;
+            border: 1.5px solid #2563EB !important;
+        }
+        [class*="st-key-channel_filter_email"] button[kind="primary"] {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #1E3A8A !important;
+            box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.55) !important;
+        }
+        [class*="st-key-channel_filter_call_notes"] button[kind="secondary"] {
+            background: #F3E8FF !important;
+            color: #581C87 !important;
+            -webkit-text-fill-color: #581C87 !important;
+            border: 1.5px solid #9333EA !important;
+        }
+        [class*="st-key-channel_filter_call_notes"] button[kind="primary"] {
+            background: #9333EA !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            border: 2px solid #581C87 !important;
+            box-shadow: 0 4px 12px -4px rgba(147, 51, 234, 0.55) !important;
+        }
+
+        /* Dark-mode overrides */
         @media (prefers-color-scheme: dark) {
             .cs-card-header {
                 background: linear-gradient(90deg, #2D1F5E 0%, #1E173B 100%) !important;
@@ -310,6 +437,32 @@ def _inject_cloudswift_css() -> None:
                 border-color: rgba(167, 139, 250, 0.45) !important;
                 border-left-color: #A78BFA !important;
             }
+            .cs-step-link {
+                background: #231B3D;
+                color: #F5F3FF !important;
+            }
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-card-header,
+        .stApp[data-theme="dark"] .cs-card-header {
+            background: linear-gradient(90deg, #2D1F5E 0%, #1E173B 100%) !important;
+            color: #F5F3FF !important;
+            -webkit-text-fill-color: #F5F3FF !important;
+            border-color: rgba(167, 139, 250, 0.45) !important;
+            border-left-color: #A78BFA !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-step-link {
+            background: #231B3D;
+            color: #F5F3FF !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .client-cell,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .sb-stat,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .msg-row,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .answer-box {
+            background: #171326;
+            color: #F5F3FF;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .citation-quote {
+            color: #EDE9FE;
         }
         /* Streamlit Dark theme support (works even when OS is Light) */
         [data-testid="stAppViewContainer"][data-theme="dark"] .cs-card-header,
@@ -378,7 +531,8 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
             [
                 rf"Contact:\s*{escaped_name}\s*,\s*([^,\n|]+)",
                 rf"Contact:\s*{escaped_name}\s*[-–—]\s*([^,\n|]+)",
-                rf"{escaped_name}\s*\(([^()\n|\x7d]+)\)",
+                rf"{escaped_name}\s*\(([^()\n|]+)\)",
+
             ]
         )
     patterns.extend(
@@ -433,14 +587,27 @@ except (ApiError, ValueError) as exc:
     st.error(str(exc))
     st.button("Retry connection", key="memory_retry")
     st.stop()
+
 clients = details["clients"]
 data_source = details["source"]
+
 if st.session_state.get("memory_api_url") != API:
-    for key in ("last_selected_cid", "memory_question", "memory_selected_cid", "sync_notice"):
+    for key in (
+        "last_selected_cid",
+        "memory_question",
+        "memory_selected_cid",
+        "sync_notice",
+        "memory_channel_filter",
+        "memory_client_version",
+        "memory_channel_client_map",
+    ):
         st.session_state.pop(key, None)
     st.session_state["memory_api_url"] = API
 
-# Top CloudSwift Header Bar (matches Paste-to-Record & Approval Queue)
+st.session_state.setdefault("memory_channel_filter", "All")
+st.session_state.setdefault("memory_client_version", 0)
+
+# Top CloudSwift Header Bar
 hdr_left, hdr_right = st.columns([4, 2])
 with hdr_left:
     st.markdown(
@@ -453,54 +620,62 @@ with hdr_left:
     )
 with hdr_right:
     st.markdown(
-        f"""
+        """
         <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:0.4rem;">
             <span class="cs-status-pill"><span class="cs-status-dot"></span>API connected</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+_render_overview(details)
+
+# Single sync action (also refreshes the client selector via memory_client_version)
 if st.button("↻ Sync New Records", key="top_sync_btn", width="stretch"):
     try:
         with st.spinner("Synchronizing on the backend..."):
             report = request_json("POST", "/memory/sync", api_url=API, timeout=(4, 300))
+        st.session_state["memory_client_version"] = int(st.session_state.get("memory_client_version", 0)) + 1
+        st.session_state.pop("memory_channel_client_map", None)
         st.session_state["sync_notice"] = (
-            f"Synced: {report['paste_sync']['processed']} new paste event(s), "
+            f"Synced & refreshed: {report['paste_sync']['processed']} new paste event(s), "
             f"{report['index_sync']['conversations_indexed']} conversation(s) indexed."
         )
         st.rerun()
     except (ApiError, KeyError, TypeError) as exc:
         st.error(str(exc))
-if st.button("Refresh client selector", key="memory_selector_refresh"):
-    st.rerun()
 
 if st.session_state.get("sync_notice"):
     st.caption(st.session_state["sync_notice"])
 
+# Interactive 1-2-3 Jump Links (Steps 2 & 3 both target the shared Ask & Verify block)
 st.markdown(
     """
     <div class="cs-steps">
-        <span class="cs-step-active"><span class="cs-step-num">1</span>Select Client</span>
+        <a class="cs-step-link cs-step-active" href="#step-select-client"><span class="cs-step-num">1</span>Select Client</a>
         <span class="cs-step-line"></span>
-        <span><span class="cs-step-num">2</span>Ask Question</span>
+        <a class="cs-step-link" href="#step-ask-question"><span class="cs-step-num">2</span>Ask Question</a>
         <span class="cs-step-line"></span>
-        <span><span class="cs-step-num">3</span>Verify Citations</span>
+        <a class="cs-step-link" href="#step-ask-question"><span class="cs-step-num">3</span>Verify Citations</a>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-render_live_read(lambda: _overview(API), _render_overview, key="memory_overview_refresh")
-st.caption("Live counts and client list update automatically. Refresh client selector to choose new clients.")
-
-st.markdown(
-    '<div class="cs-badges">'
-    '<span class="cs-badge cs-wa">WhatsApp</span>'
-    '<span class="cs-badge cs-em">Email</span>'
-    '<span class="cs-badge cs-call">Call Notes</span>'
-    '</div>',
-    unsafe_allow_html=True,
-)
+# Interactive Channel Filter Buttons (All / WhatsApp / Email / Call Notes)
+active_channel = st.session_state["memory_channel_filter"]
+ch_cols = st.columns(len(CHANNEL_OPTIONS))
+for idx, label in enumerate(CHANNEL_OPTIONS):
+    is_active = active_channel == label
+    btn_label = f"✓ {label}" if is_active else label
+    if ch_cols[idx].button(
+        btn_label,
+        key=f"channel_filter_{label.lower().replace(' ', '_')}",
+        type="primary" if is_active else "secondary",
+        width="stretch",
+    ):
+        st.session_state["memory_channel_filter"] = label
+        st.rerun()
 
 # Clean left sidebar (Data & Sync only)
 with st.sidebar:
@@ -528,6 +703,8 @@ with st.sidebar:
             with st.spinner("Re-indexing on the backend..."):
                 stats = request_json("POST", "/memory/index", params={"reset": True},
                                      api_url=API, timeout=(4, 300))
+            st.session_state["memory_client_version"] = int(st.session_state.get("memory_client_version", 0)) + 1
+            st.session_state.pop("memory_channel_client_map", None)
             st.session_state["sync_notice"] = (
                 f"Indexed {stats['conversations_indexed']} conversations ({stats['chunks_indexed']} chunks).")
             st.rerun()
@@ -546,21 +723,46 @@ try:
 except ApiError:
     st.caption("Showing last loaded client list; live selector refresh unavailable.")
 
+client_options = {c["client_id"]: c for c in clients}
+all_client_ids = list(client_options.keys())
+client_version = st.session_state["memory_client_version"]
+active_norm = _normalize_channel(active_channel)
+if active_norm == "all":
+    filtered_client_ids = all_client_ids
+else:
+    channel_map = _get_channel_client_ids(all_client_ids, API, client_version)
+    matching_ids = channel_map.get(active_norm)
+    if matching_ids:
+        filtered_client_ids = [cid for cid in all_client_ids if cid in matching_ids]
+    elif channel_map:
+        filtered_client_ids = []
+    else:
+        filtered_client_ids = all_client_ids
 client_options = {
     c["client_id"]: c
     for c in clients
 }
 
-# Card 1: Client Context (Lavender Header)
+# Card 1: Client Context (Step 1)
+st.markdown('<span id="step-select-client" class="cs-anchor"></span>', unsafe_allow_html=True)
 st.markdown(
     '<div class="cs-card-header"><span>👤 Client Context</span><span>Step 1</span></div>',
     unsafe_allow_html=True,
 )
 with st.container():
-    selected_cid = st.selectbox("Select Client", list(client_options),
-        format_func=lambda cid: f"{client_options[cid].get('full_name') or 'Unknown'} — "
-                                f"{client_options[cid].get('company_name') or 'Independent'} [{cid}]",
-        key="memory_selected_cid")
+    if not filtered_client_ids:
+        st.info(f"No clients have {active_channel} conversations yet. Switch back to All.")
+        st.stop()
+    selector_key = f"memory_selected_cid_v{client_version}_{active_norm.replace(' ', '_')}"
+    selected_cid = st.selectbox(
+        "Select Client",
+        filtered_client_ids,
+        format_func=lambda cid: (
+            f"{client_options[cid].get('full_name') or 'Unknown'} — "
+            f"{client_options[cid].get('company_name') or 'Independent'} [{cid}]"
+        ),
+        key=selector_key,
+    )
     selected_name = client_options[selected_cid].get("full_name") or selected_cid
 
 
@@ -578,12 +780,11 @@ def _client_history():
 
 def _render_history(payload):
     selected_client = payload["client"]
-    client_msgs = payload["conversations"]
-    c_role = resolve_client_role(selected_client, client_msgs)
+    all_msgs = payload["conversations"]
+    c_role = resolve_client_role(selected_client, all_msgs)
     c_company = selected_client.get("company_name") or "Independent"
     c_city = selected_client.get("city") or selected_client.get("location") or "Not listed"
     c_industry = selected_client.get("industry") or "Not listed"
-
     st.markdown(
         f"""
         <div class="client-grid">
@@ -595,30 +796,49 @@ def _render_history(payload):
         """,
         unsafe_allow_html=True,
     )
-
-    with st.expander(f"Preview Linked Conversations for {selected_name} ({len(client_msgs)})", expanded=False):
-        if not client_msgs:
-            st.caption("No linked conversations found for this client yet.")
+    current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
+    if current_norm == "all":
+        filtered_msgs = all_msgs
+    else:
+        filtered_msgs = [m for m in all_msgs if _normalize_channel(m.get("channel")) == current_norm]
+    present_channels = sorted({_display_channel(m.get("channel")) for m in all_msgs if m.get("channel")})
+    if present_channels:
+        st.caption(f"Channels seen for {selected_name}: {', '.join(present_channels)}")
+    expander_label = (
+        f"Preview Linked Conversations for {selected_name} "
+        f"({len(filtered_msgs)}/{len(all_msgs)})"
+    )
+    with st.expander(expander_label, expanded=(current_norm != "all")):
+        if not filtered_msgs:
+            if current_norm != "all" and all_msgs:
+                st.info(
+                    f"No {st.session_state['memory_channel_filter']} conversations for {selected_name}. "
+                    f"Switch back to **All** to view all {len(all_msgs)}."
+                )
+            else:
+                st.caption("No linked conversations found for this client yet.")
         else:
             channel_colors = {
-                "WHATSAPP": "#16a34a",
-                "EMAIL": "#2563eb",
-                "CALL NOTES": "#9333ea",
+                "whatsapp": "#16a34a",
+                "email": "#2563eb",
+                "call notes": "#9333ea",
             }
-            for msg in client_msgs:
-                ch = str(msg.get("channel") or "unknown").upper()
+            for msg in filtered_msgs:
+                ch_norm = _normalize_channel(msg.get("channel"))
+                ch_label = _display_channel(msg.get("channel")).upper()
                 dt = str(msg.get("conversation_date") or msg.get("conversation_datetime") or "")[:10]
-                accent = channel_colors.get(ch, "#4f46e5")
+                accent = channel_colors.get(ch_norm, "#4f46e5")
                 body = msg.get("text") or msg.get("raw_text") or ""
                 st.markdown(
                     f"""
                     <div class="msg-row" style="border-left-color:{accent};">
-                        <div class="msg-meta">{escape(ch)} · {escape(dt)}</div>
+                        <div class="msg-meta">{escape(ch_label)} · {escape(dt)}</div>
                         <div>{escape(str(body))}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
+
 
 render_live_read(_client_history, _render_history, key="memory_history_refresh")
 
@@ -632,11 +852,11 @@ samples = [
 if st.session_state.get("last_selected_cid") != selected_cid:
     st.session_state["last_selected_cid"] = selected_cid
     st.session_state["memory_question"] = samples[0]
-
 if "memory_question" not in st.session_state:
     st.session_state.memory_question = samples[0]
 
-# Card 2: Ask & Verify Citations (Lavender Header)
+# Card 2: Ask & Verify Citations (Steps 2 & 3)
+st.markdown('<span id="step-ask-question" class="cs-anchor"></span>', unsafe_allow_html=True)
 st.markdown(
     '<div class="cs-card-header"><span>✨ Ask & Verify Citations</span><span>Steps 2 & 3</span></div>',
     unsafe_allow_html=True,
@@ -645,26 +865,28 @@ btn_cols = st.columns(2)
 for idx, sample_q in enumerate(samples):
     if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", width="stretch"):
         st.session_state.memory_question = sample_q
-
 question = st.text_input(
     "Ask a question about this client",
     key="memory_question",
     placeholder="e.g., What objections did they raise?",
 )
-
 if st.button("Ask Client Memory", type="primary"):
     if not question.strip():
         st.warning("Please enter a question.")
     else:
         try:
             with st.spinner("Searching ChromaDB records and verifying citations..."):
-                res = request_json("POST", "/memory/ask", api_url=API,
-                    json_body={"client_id": selected_cid, "question": question.strip()}, timeout=(4, 300))
+                res = request_json(
+                    "POST",
+                    "/memory/ask",
+                    api_url=API,
+                    json_body={"client_id": selected_cid, "question": question.strip()},
+                    timeout=(4, 300),
+                )
                 if (not isinstance(res, dict) or res.get("data_source") != "sqlite"
                         or res.get("client_id") != selected_cid or not isinstance(res.get("answer"), str)
                         or not isinstance(res.get("citations"), list)):
                     raise ApiError("Invalid client memory answer.")
-
             st.subheader("Answer")
             if res["answer"] == NOT_FOUND_TEXT:
                 st.warning(NOT_FOUND_TEXT)
@@ -673,19 +895,27 @@ if st.button("Ask Client Memory", type="primary"):
                     f'<div class="answer-box">{escape(res["answer"])}</div>',
                     unsafe_allow_html=True,
                 )
-
-            if res["citations"]:
-                st.subheader(f"Source Citations ({len(res['citations'])})")
+            citations = res["citations"]
+            current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
+            if current_norm != "all":
+                visible_citations = [
+                    c for c in citations if _normalize_channel(c.get("channel")) == current_norm
+                ]
+            else:
+                visible_citations = citations
+            if visible_citations:
+                st.subheader(f"Source Citations ({len(visible_citations)})")
                 channel_colors = {
-                    "WhatsApp": "#16a34a",
-                    "Email": "#2563eb",
-                    "Call Notes": "#9333ea",
+                    "whatsapp": "#16a34a",
+                    "email": "#2563eb",
+                    "call notes": "#9333ea",
                 }
-                for idx, cit in enumerate(res["citations"], 1):
-                    ch = cit.get("channel", "")
-                    accent = channel_colors.get(ch, "#4f46e5")
+                for idx, cit in enumerate(visible_citations, 1):
+                    ch_raw = cit.get("channel", "")
+                    ch_disp = _display_channel(ch_raw)
+                    accent = channel_colors.get(_normalize_channel(ch_raw), "#4f46e5")
                     label = (
-                        f"Source {idx}: ({cit['conversation_date']}, {ch}) "
+                        f"Source {idx}: ({cit['conversation_date']}, {ch_disp}) "
                         f"[{cit['conversation_id']}]"
                     )
                     with st.expander(label, expanded=(idx == 1)):
@@ -694,6 +924,11 @@ if st.button("Ask Client Memory", type="primary"):
                             f'<div class="citation-quote" style="border-left-color:{accent};">{quote_html}</div>',
                             unsafe_allow_html=True,
                         )
+            elif citations and current_norm != "all":
+                st.info(
+                    f"No citations matched **{st.session_state['memory_channel_filter']}** "
+                    f"({len(citations)} total returned). Switch back to **All** to see them."
+                )
             elif res["answer"] != NOT_FOUND_TEXT:
                 st.info("No citation snippets returned.")
         except (ApiError, KeyError, TypeError, ValueError) as exc:
