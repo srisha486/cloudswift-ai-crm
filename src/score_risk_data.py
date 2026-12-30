@@ -11,6 +11,20 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# Conservative fallback for affirmative, unnamed vendor comparisons.
+_VENDOR = re.compile(
+    r"(?:^|[.!?:]\s*)\s*(?:we|i)\s*(?:are|am|['’]re|['’]m)\s+"
+    r"(?:also\s+)?(?:comparing|evaluating|considering)\s+"
+    r"(?:(?:one|two|three|four|several|multiple|\d+)\s+)?"
+    r"(?:other|alternative|competing)\s+(?:vendors?|providers?|suppliers?)\b",
+    re.I | re.M,
+)
+
+
+def has_vendor_comparison(text):
+    return bool(_VENDOR.search(text or ""))
+
+
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "cloudswift.db"
 
 SCORE_INPUT_FIELDS = (
@@ -132,6 +146,13 @@ def load_score_risk_records(
                 {name for name in overrides if name in MANUAL_INDICATOR_FIELDS},
             )
 
+    # A conversation with several deals cannot safely attribute free text to one.
+    links = {}
+    for linked in deal_rows:
+        links.setdefault(linked["conversation_id"], set()).add(linked["deal_id"])
+    comparisons = {item["deal_id"] for item in deal_rows
+                   if len(links[item["conversation_id"]]) == 1
+                   and has_vendor_comparison(item["raw_text"])}
     records: list[dict[str, Any]] = []
     seen_deals: set[str] = set()
     for row in deal_rows:
@@ -180,6 +201,7 @@ def load_score_risk_records(
             "competitor": bool(
                 deal_evidence.get("competitors")
                 or "competitor" in flags
+                or deal_id in comparisons
             ),
             "budget_objection": bool(
                 deal_evidence.get("objections")

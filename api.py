@@ -20,6 +20,8 @@ from main import preview, save_reviewed
 app = FastAPI(title="CloudSwift | Paste-to-Record")
 app.add_middleware(DemoLimits)
 app.add_middleware(ServiceKey, public_health=True)
+from crm_diagnostics import RequestTiming
+app.add_middleware(RequestTiming)
 logger = logging.getLogger("uvicorn.error")
 
 pending = {}

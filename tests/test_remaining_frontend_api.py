@@ -144,6 +144,7 @@ class RemainingFrontendTests(unittest.TestCase):
             self.assertEqual(r.status_code,200,r.text)
             self.assertEqual(r.json()["source"],"sqlite")
             self.assertEqual(r.json()["conversation_count"],1)
+            self.assertEqual(r.json()["channels_by_client"], {"C": ["WhatsApp"]})
             self.assertEqual(self.client.get("/memory/C/conversations").json()["conversations"][0]["conversation_id"],"X")
             self.store.upsert_conversation.assert_not_called()
             self.sql("DELETE FROM conversation_deals")
