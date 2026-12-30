@@ -67,6 +67,7 @@ Number deals from 1 in source order. A second opportunity starts a new deal.
 Description is only the product or service. Exclude prices and objections.
 An unnamed deal has null description but can still have a confirmed budget.
 Include each requested feature or pilot in its deal's requirements.
+Include verbatim phrases about comparing other vendors even without vendor names.
 Separate competitor names from objections. A rival offer alone is no objection.
 Copy the amount with currency or unit and the full sentence as budget_evidence.
 Agreed prices are CONFIRMED. Estimates are TENTATIVE.
@@ -75,6 +76,9 @@ Only extract concrete commitments or requested actions.
 Exclude vague intentions to discuss internally and see.
 Keep explicit promises to reply or confirm even without a date.
 Separate business deadlines from task dates.
+For explicit customer requests for CloudSwift to send a proposal or schedule a demo,
+the requested actor is SALESPERSON. Keep separate actions as separate tasks.
+Do not infer a date or an owner when unclear.
 Set deal_number only when the association is clear.
 
 For each task, copy source_text as one continuous, verbatim quote from the
@@ -108,7 +112,9 @@ def amount(text):
 
 def date(phrase):
     text = re.sub(r"^(by|on)\s+", "", phrase or "", flags=re.I)
-    for fmt in ("%d %B %Y", "%d %b %Y", "%Y-%m-%d"):
+    text = " ".join(text.split()).rstrip(".,")
+    for fmt in ("%d %B %Y", "%d %b %Y", "%Y-%m-%d",
+                "%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y"):
         try:
             return datetime.strptime(text, fmt).date().isoformat()
         except ValueError:

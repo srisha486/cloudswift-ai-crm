@@ -42,47 +42,6 @@ def _display_channel(value: object) -> str:
     }.get(norm, str(value or "Unknown").strip() or "Unknown")
 
 
-def _get_channel_client_ids(client_ids: list[str], api_url: str, version: int) -> dict[str, set[str]]:
-    """Map normalized channel -> set of client_ids with conversations in that channel."""
-    cache_key = "memory_channel_client_map"
-    cached = st.session_state.get(cache_key)
-    if (
-        isinstance(cached, dict)
-        and cached.get("api_url") == api_url
-        and cached.get("version") == version
-        and cached.get("client_ids") == client_ids
-    ):
-        return cached["map"]
-
-    channel_map: dict[str, set[str]] = {
-        "whatsapp": set(),
-        "email": set(),
-        "call notes": set(),
-    }
-    for cid in client_ids:
-        try:
-            payload = request_json(
-                "GET",
-                "/memory/" + quote(cid, safe="") + "/conversations",
-                api_url=api_url,
-                timeout=(4, 15),
-            )
-            for msg in payload.get("conversations") or []:
-                norm = _normalize_channel(msg.get("channel"))
-                if norm in channel_map:
-                    channel_map[norm].add(cid)
-        except ApiError:
-            return {}
-
-    st.session_state[cache_key] = {
-        "api_url": api_url,
-        "version": version,
-        "client_ids": list(client_ids),
-        "map": channel_map,
-    }
-    return channel_map
-
-
 def _inject_cloudswift_css() -> None:
     """Apply CloudSwift editorial styling with explicit borders & pills (no color-mix)."""
     st.markdown(
@@ -715,14 +674,6 @@ if not clients:
     st.info("No client records found yet. Add conversations in Paste-to-Record first.")
     st.stop()
 
-try:
-    live_details = _overview(API)
-    clients = live_details["clients"]
-    details = live_details
-    data_source = live_details["source"]
-except ApiError:
-    st.caption("Showing last loaded client list; live selector refresh unavailable.")
-
 client_options = {c["client_id"]: c for c in clients}
 all_client_ids = list(client_options.keys())
 client_version = st.session_state["memory_client_version"]
@@ -730,14 +681,13 @@ active_norm = _normalize_channel(active_channel)
 if active_norm == "all":
     filtered_client_ids = all_client_ids
 else:
-    channel_map = _get_channel_client_ids(all_client_ids, API, client_version)
-    matching_ids = channel_map.get(active_norm)
-    if matching_ids:
-        filtered_client_ids = [cid for cid in all_client_ids if cid in matching_ids]
-    elif channel_map:
-        filtered_client_ids = []
-    else:
-        filtered_client_ids = all_client_ids
+    channels = details.get("channels_by_client")
+    if not isinstance(channels, dict):
+        st.warning("Channel list unavailable. Select All or restart the updated backend.")
+        st.stop()
+    filtered_client_ids = [cid for cid in all_client_ids
+                           if any(_normalize_channel(ch) == active_norm
+                                  for ch in channels.get(cid, []))]
 client_options = {
     c["client_id"]: c
     for c in clients
@@ -865,6 +815,8 @@ btn_cols = st.columns(2)
 for idx, sample_q in enumerate(samples):
     if btn_cols[idx % 2].button(sample_q, key=f"sample_mem_{idx}", width="stretch"):
         st.session_state.memory_question = sample_q
+if active_norm != "all":
+    st.caption("The channel filter applies to clients and conversation previews. Answers and citations use all channels for this client.")
 question = st.text_input(
     "Ask a question about this client",
     key="memory_question",
@@ -896,13 +848,7 @@ if st.button("Ask Client Memory", type="primary"):
                     unsafe_allow_html=True,
                 )
             citations = res["citations"]
-            current_norm = _normalize_channel(st.session_state.get("memory_channel_filter", "All"))
-            if current_norm != "all":
-                visible_citations = [
-                    c for c in citations if _normalize_channel(c.get("channel")) == current_norm
-                ]
-            else:
-                visible_citations = citations
+            visible_citations = citations
             if visible_citations:
                 st.subheader(f"Source Citations ({len(visible_citations)})")
                 channel_colors = {
@@ -924,11 +870,6 @@ if st.button("Ask Client Memory", type="primary"):
                             f'<div class="citation-quote" style="border-left-color:{accent};">{quote_html}</div>',
                             unsafe_allow_html=True,
                         )
-            elif citations and current_norm != "all":
-                st.info(
-                    f"No citations matched **{st.session_state['memory_channel_filter']}** "
-                    f"({len(citations)} total returned). Switch back to **All** to see them."
-                )
             elif res["answer"] != NOT_FOUND_TEXT:
                 st.info("No citation snippets returned.")
         except (ApiError, KeyError, TypeError, ValueError) as exc:

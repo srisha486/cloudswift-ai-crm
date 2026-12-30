@@ -87,7 +87,13 @@ def _live_records():
 def overview():
     clients, conversations, source = _live_records()
     try:
+        channels = {}
+        for msg in conversations:
+            cid = str(msg.get("client_id") or "").strip()
+            if cid:
+                channels.setdefault(cid, set()).add(str(msg.get("channel") or ""))
         return {"source": source, "clients": clients,
+                "channels_by_client": {k: sorted(v) for k, v in channels.items()},
                 "conversation_count": len(conversations), "indexed_chunks": get_store().count(),
                 "ai_mode": "gemini" if has_live_gemini() else "fallback",
                 "gemini_model": get_gemini_model()}

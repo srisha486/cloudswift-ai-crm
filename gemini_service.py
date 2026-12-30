@@ -15,7 +15,8 @@ _cooldown = {}
 
 def http_options():
     # Milliseconds per SDK request. The application owns retry decisions.
-    return {"timeout": 22000, "retry_options": {"attempts": 1}}
+    from crm_diagnostics import provider_options
+    return provider_options()
 
 
 def model_names():
