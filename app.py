@@ -11,6 +11,15 @@ st.set_page_config(
 )
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+# Load the backend API key from Streamlit Secrets.
+# An environment variable takes precedence over Streamlit Secrets.
+try:
+    configured_api_key = st.secrets.get("CLOUDSWIFT_API_KEY", "")
+except (FileNotFoundError, KeyError):
+    configured_api_key = ""
+
+if configured_api_key:
+    os.environ.setdefault("CLOUDSWIFT_API_KEY", str(configured_api_key))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 

@@ -15,6 +15,15 @@ from crm_auth import service_key
 ROOT = Path(__file__).resolve().parent
 DEFAULT_API_URL = "http://127.0.0.1:8000"
 URL_VAR = "CLOUDSWIFT_API_URL"
+API_KEY_VAR = "CLOUDSWIFT_API_KEY"
+
+
+def get_auth_headers() -> dict[str, str]:
+    """Return the backend authentication header; never send an empty key."""
+    key = os.environ.get(API_KEY_VAR, "").strip()
+    if not key or key == "REPLACE_WITH_A_RANDOM_SECRET":
+        raise ApiError("Backend access is not configured. Check application secrets.")
+    return {"X-API-Key": key}
 
 
 def get_api_url(*, env_file: Path | None = None) -> str:
@@ -82,6 +91,7 @@ def post_ingestion(api_url: str, path: str, payload: dict, *, read_timeout: int)
         headers=_headers(api_url), json=payload,
         timeout=(4, read_timeout),
         allow_redirects=False,
+        headers=get_auth_headers(),
     )
 
 
@@ -175,6 +185,7 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
         response = requests.request(
             method, base + endpoint, headers=_headers(base), params=params, json=json_body,
             timeout=timeout, allow_redirects=False,
+            headers=get_auth_headers(),
         )
     except ValueError:
         raise ApiError("Check the CRM service configuration on the server.") from None

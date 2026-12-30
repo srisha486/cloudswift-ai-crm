@@ -82,8 +82,12 @@ class HttpClientTests(unittest.TestCase):
                                   {"confirm": True}, read_timeout=100)
             post.assert_called_once_with(
                 "https://crm.example.test/api/v1/ingestions/CONV-ONE/decision",
-                json={"confirm": True}, timeout=(4, 100), allow_redirects=False, headers={"X-API-Key": "t"*43},
+                json={"confirm": True},
+                timeout=(4, 100),
+                allow_redirects=False, headers={"X-API-Key": "t"*43},
+                headers={"X-API-Key": "test-key"},
             )
+            
 
     def test_receipt_verified_on_configured_backend(self):
         with patch.object(client.requests, "get", return_value=response(200, RECEIPT)) as get:
