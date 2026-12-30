@@ -464,6 +464,40 @@ def _inject_cloudswift_css() -> None:
         [data-testid="stAppViewContainer"][data-theme="dark"] .citation-quote {
             color: #EDE9FE;
         }
+        /* Streamlit Dark theme support (works even when OS is Light) */
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-card-header,
+        .stApp[data-theme="dark"] .cs-card-header {
+            background: linear-gradient(90deg, #2D1F5E 0%, #1E173B 100%) !important;
+            color: #F5F3FF !important;
+            -webkit-text-fill-color: #F5F3FF !important;
+            border-color: rgba(167, 139, 250, 0.45) !important;
+            border-left-color: #A78BFA !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .client-cell,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .sb-stat,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .msg-row,
+        [data-testid="stAppViewContainer"][data-theme="dark"] .answer-box {
+            background: #171326;
+            color: #F5F3FF;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .citation-quote {
+            color: #EDE9FE;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-wa {
+            background: #14532D !important;
+            color: #DCFCE7 !important;
+            border-color: #22C55E !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-em {
+            background: #1E3A8A !important;
+            color: #DBEAFE !important;
+            border-color: #60A5FA !important;
+        }
+        [data-testid="stAppViewContainer"][data-theme="dark"] .cs-call {
+            background: #4C1D95 !important;
+            color: #F3E8FF !important;
+            border-color: #C084FC !important;
+        }
         @media (max-width: 768px) {
             .client-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -536,6 +570,13 @@ def _render_overview(data):
     k1.metric("CRM Clients", len(clients))
     k2.metric("Linked Conversations", data["conversation_count"])
     k3.metric("ChromaDB Chunks", data["indexed_chunks"])
+    with st.expander("Live client list", expanded=False):
+        if not clients:
+            st.info("No CRM clients yet.")
+        else:
+            st.dataframe([{"Client ID": c["client_id"], "Name": c.get("full_name"),
+                           "Company": c.get("company_name")} for c in clients],
+                         hide_index=True, width="stretch")
 
 
 _inject_cloudswift_css()
@@ -697,6 +738,10 @@ else:
         filtered_client_ids = []
     else:
         filtered_client_ids = all_client_ids
+client_options = {
+    c["client_id"]: c
+    for c in clients
+}
 
 # Card 1: Client Context (Step 1)
 st.markdown('<span id="step-select-client" class="cs-anchor"></span>', unsafe_allow_html=True)
