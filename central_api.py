@@ -9,7 +9,44 @@ from importlib import import_module
 from importlib.util import find_spec
 import sqlite3
 import sys
+import hmac
+import os
 
+
+class APIKeyMiddleware:
+    """Require the shared API key for all routes except the health check."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        if scope.get("path") == "/health":
+            return await self.app(scope, receive, send)
+
+        expected = os.environ.get("CLOUDSWIFT_API_KEY", "").strip()
+        headers = dict(scope.get("headers", []))
+        supplied = headers.get(b"x-api-key", b"").decode("latin-1")
+
+        if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+            body = b'{"detail":"Not authenticated"}'
+            await send({
+                "type": "http.response.start",
+                "status": 401,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"cache-control", b"no-store"),
+                ],
+            })
+            await send({
+                "type": "http.response.body",
+                "body": body,
+            })
+            return
+
+        await self.app(scope, receive, send)
 ROOT = Path(__file__).resolve().parent
 PASTE = ROOT / "Paste-to- record"
 TARGET = ROOT / "data" / "cloudswift.db"
@@ -120,7 +157,8 @@ def build():
             app.include_router(import_module(folder+".router").router)
     from live_sync import install
     install(app, TARGET)
-    # api.app registers ServiceKey outside DemoLimits, covering all mounted routes.
+    # api.app already registers DemoLimits and ServiceKey.
+    # Do not register duplicate security middleware here.
     seen=set()
     for route in app.routes:
         for method in getattr(route,"methods",()) or ():

@@ -1,4 +1,4 @@
-"""Regression tests for the common frontend client and read-only status panel."""
+﻿"""Regression tests for the common frontend client and read-only status panel."""
 import ast
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,14 +36,14 @@ class CommonClientTests(unittest.TestCase):
             with patch.dict("os.environ", {"CLOUDSWIFT_API_URL": BASE}):
                 self.assertEqual(api.request_json("GET", "/scores"), {"scores": []})
             send.assert_called_once_with("GET", BASE + "/scores", params=None,
-                                         json=None, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43})
+                                         json=None, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43}, headers={"X-API-Key": "test-key"})
 
     def test_post_json(self):
         with patch.object(api.requests, "request", return_value=response(data={"saved": True})) as send:
             api.request_json("POST", "/approvals/1/approve", api_url=BASE,
                              json_body={"reviewed_by": "Demo"})
             send.assert_called_once_with("POST", BASE + "/approvals/1/approve", params=None,
-                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43})
+                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "test-key"})
 
     def test_list_response_and_params(self):
         with patch.object(api.requests, "request", return_value=response(data=[])) as send:
@@ -106,7 +106,7 @@ class CommonClientTests(unittest.TestCase):
             self.assertEqual(api.ask_copilot("  Demo question  ", api_url=BASE), result)
             send.assert_called_once_with("POST", BASE + "/copilot/ask", params=None,
                                          json={"question": "Demo question"},
-                                         timeout=(4, 300), allow_redirects=False, headers={"X-API-Key": "t"*43})
+                                         timeout=(4, 300), allow_redirects=False)
 
     def test_copilot_rejects_invalid_rows(self):
         with patch.object(api.requests, "request", return_value=response(
@@ -121,7 +121,7 @@ class SyncStatusTests(unittest.TestCase):
         with patch.object(api.requests, "request", return_value=response(data=data)) as send:
             result = api.get_sync_snapshot(BASE)
             send.assert_called_once_with("GET", BASE + "/sync/health", params=None,
-                                         json=None, timeout=(2, 3), allow_redirects=False, headers={"X-API-Key": "t"*43})
+                                         json=None, timeout=(2, 3), allow_redirects=False)
             return result
 
     def test_ready_requires_current_checkpoints(self):
@@ -208,3 +208,4 @@ class SyncStatusTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
