@@ -1,3 +1,4 @@
+import crm_pg
 """Cited Client Memory service: syncs SQLite/JSON records to ChromaDB and answers with citations."""
 
 from contextlib import closing
@@ -45,12 +46,12 @@ def get_gemini_model() -> str:
 
 def _load_from_sqlite(db_path: Path, *, strict: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load clients and LINKED conversations from the shared SQLite database (database.py)."""
-    if not db_path.is_file():
+    if not crm_pg.enabled() and not db_path.is_file():
         if strict:
             raise FileNotFoundError("Missing shared CRM database")
         return [], []
 
-    with closing(sqlite3.connect(db_path)) as conn:
+    with closing(crm_pg.connect() if crm_pg.enabled() else sqlite3.connect(db_path)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         tables = {
@@ -151,6 +152,8 @@ def load_clients_and_conversations(
     target_data = data_dir or DATA_DIR
 
     clients, convs = _load_from_sqlite(target_db, strict=sqlite_only)
+    if crm_pg.enabled():
+        return clients, convs, "postgres"
     if sqlite_only or (clients and convs):
         return clients, convs, "sqlite"
 
@@ -173,10 +176,10 @@ def sync_memory_index(
     mem_store = store or ClientMemoryStore()
     if sqlite_only:
         target = db_path or DEFAULT_DB_PATH
-        if not target.is_file():
+        if not crm_pg.enabled() and not target.is_file():
             raise FileNotFoundError("Missing memory database")
         clients, convs = _load_from_sqlite(target, strict=True)
-        source = "sqlite"
+        source = "postgres" if crm_pg.enabled() else "sqlite"
     else:
         clients, convs, source = load_clients_and_conversations(db_path=db_path, data_dir=data_dir)
     # Validate the source before resetting any index.
@@ -334,7 +337,7 @@ def ask_client_memory(
 
     with index_lock:
         # Auto-sync whenever index is empty OR active source is live SQLite so new saves appear automatically
-        if mem_store.count() == 0 or source == "sqlite":
+        if mem_store.count() == 0 or source in ("sqlite","postgres"):
             sync_memory_index(store=mem_store, db_path=db_path, data_dir=data_dir, sqlite_only=sqlite_only)
 
         chunks = mem_store.query_client(client_id=client_id, question=clean_q, top_k=top_k)
@@ -440,11 +443,11 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
 def get_client_relational_context(client_id: str, db_path: Path | None = None) -> str:
     """Load client-scoped deals, tasks, and extraction_evidence from SQLite."""
     target_db = db_path or DEFAULT_DB_PATH
-    if not target_db.exists():
+    if not crm_pg.enabled() and not target_db.exists():
         return ""
 
     sections: list[str] = []
-    with closing(sqlite3.connect(target_db)) as conn:
+    with closing(crm_pg.connect() if crm_pg.enabled() else sqlite3.connect(target_db)) as conn:
         conn.row_factory = sqlite3.Row
         tables = {
             r[0]

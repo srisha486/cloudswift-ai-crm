@@ -85,7 +85,6 @@ class HttpClientTests(unittest.TestCase):
                 json={"confirm": True},
                 timeout=(4, 100),
                 allow_redirects=False, headers={"X-API-Key": "t"*43},
-                headers={"X-API-Key": "test-key"},
             )
             
 

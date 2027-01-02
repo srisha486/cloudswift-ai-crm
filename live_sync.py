@@ -1,3 +1,4 @@
+import crm_pg
 """One local FastAPI worker. Process committed paste events; never approve or send."""
 import asyncio
 from contextlib import asynccontextmanager, closing
@@ -30,6 +31,8 @@ class LiveSync:
         self.refresh_memory = True
 
     def _db(self):
+        if crm_pg.enabled():
+            return crm_pg.connect()
         return sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=3)
 
     def initialize(self):
@@ -37,17 +40,18 @@ class LiveSync:
         if Path(drafts.service.DB_PATH).resolve() != self.path:
             raise RuntimeError("Approval Queue and central database paths differ.")
         # Initialize approval tables on the backend, not on a frontend page load.
-        if not self.path.is_file():
+        if not crm_pg.enabled() and not self.path.is_file():
             raise RuntimeError("Shared CRM database is missing.")
         drafts.service.init_db()
         with closing(self._db()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             ensure(db)
             latest = db.execute("SELECT coalesce(max(version),0) FROM paste_changes").fetchone()[0]
-            db.execute("""CREATE TABLE IF NOT EXISTS live_sync_checkpoint (
+            if not crm_pg.enabled():
+                db.execute("""CREATE TABLE IF NOT EXISTS live_sync_checkpoint (
                 consumer TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version>=0))""")
             for name in STREAMS:
-                db.execute("INSERT OR IGNORE INTO live_sync_checkpoint VALUES (?,?)",
+                db.execute("INSERT INTO live_sync_checkpoint VALUES (?,?) ON CONFLICT(consumer) DO NOTHING",
                            (name, latest if name == "deals" else 0))
         self.refresh_memory = True
 

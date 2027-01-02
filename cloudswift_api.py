@@ -91,7 +91,6 @@ def post_ingestion(api_url: str, path: str, payload: dict, *, read_timeout: int)
         headers=_headers(api_url), json=payload,
         timeout=(4, read_timeout),
         allow_redirects=False,
-        headers=get_auth_headers(),
     )
 
 
@@ -185,7 +184,6 @@ def request_json(method: str, path: str, *, api_url: str | None = None,
         response = requests.request(
             method, base + endpoint, headers=_headers(base), params=params, json=json_body,
             timeout=timeout, allow_redirects=False,
-            headers=get_auth_headers(),
         )
     except ValueError:
         raise ApiError("Check the CRM service configuration on the server.") from None
