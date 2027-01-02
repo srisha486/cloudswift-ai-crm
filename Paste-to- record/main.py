@@ -1,8 +1,9 @@
+import crm_pg
 import argparse
 import json
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from database import check_duplicate, clean, fingerprint, get_connection, phone_key
@@ -275,31 +276,32 @@ def sync_deal_to_crm_records(db, row, contact, deal, deal_id):
         "draft_followup": "",
     }
 
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS crm_records (
-            record_id TEXT PRIMARY KEY,
-            deal_name TEXT NOT NULL,
-            company TEXT NOT NULL,
-            channel TEXT DEFAULT 'Call Notes',
-            stage TEXT DEFAULT 'Discovery',
-            value REAL DEFAULT 0,
-            sentiment TEXT DEFAULT 'Neutral',
-            budget_status TEXT DEFAULT 'UNKNOWN',
-            urgent INTEGER DEFAULT 0,
-            delayed INTEGER DEFAULT 0,
-            competitor INTEGER DEFAULT 0,
-            budget_objection INTEGER DEFAULT 0,
-            missed_followup INTEGER DEFAULT 0,
-            summary TEXT DEFAULT '',
-            raw_text TEXT DEFAULT '',
-            recorded_at TEXT NOT NULL,
-            approval_status TEXT DEFAULT 'pending',
-            draft_followup TEXT DEFAULT '',
-            payload_json TEXT NOT NULL
+    if not crm_pg.enabled():
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS crm_records (
+                record_id TEXT PRIMARY KEY,
+                deal_name TEXT NOT NULL,
+                company TEXT NOT NULL,
+                channel TEXT DEFAULT 'Call Notes',
+                stage TEXT DEFAULT 'Discovery',
+                value REAL DEFAULT 0,
+                sentiment TEXT DEFAULT 'Neutral',
+                budget_status TEXT DEFAULT 'UNKNOWN',
+                urgent INTEGER DEFAULT 0,
+                delayed INTEGER DEFAULT 0,
+                competitor INTEGER DEFAULT 0,
+                budget_objection INTEGER DEFAULT 0,
+                missed_followup INTEGER DEFAULT 0,
+                summary TEXT DEFAULT '',
+                raw_text TEXT DEFAULT '',
+                recorded_at TEXT NOT NULL,
+                approval_status TEXT DEFAULT 'pending',
+                draft_followup TEXT DEFAULT '',
+                payload_json TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
 
     db.execute(
         """
@@ -362,13 +364,20 @@ def sync_deal_to_crm_records(db, row, contact, deal, deal_id):
         ),
     )
 
-def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None):
+def save_reviewed(row, data, decision=None, *, deal_id=None, deal_reviewer=None, transaction=None):
     contact, matching = data["contact"], data["matching"]
     conv = row.conversation_id
     if conv != data["conversation_id"]:
         raise ValueError("Conversation changed. Nothing saved.")
-    with closing(get_connection()) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    # An API decision already holds the write lock and owns the commit.
+    if transaction is not None and not transaction.in_transaction:
+        raise RuntimeError("An active transaction is required.")
+    own = transaction is None
+    with (closing(get_connection()) if own else nullcontext(transaction)) as db, (
+        db if own else nullcontext()
+    ):
+        if own:
+            db.execute("BEGIN IMMEDIATE")
         current = match(db, row, data)
         if current != matching:
             return f"{current['action']}. Matching changed. Nothing saved. Run the preview again."

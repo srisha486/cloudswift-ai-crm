@@ -1,3 +1,4 @@
+import crm_pg
 """Paste-to-Record change feed. Only the caller owns the transaction."""
 import json
 from contextlib import closing
@@ -14,6 +15,8 @@ DDL = """CREATE TABLE IF NOT EXISTS paste_changes (
 def ensure(db):
     if not db.in_transaction:
         raise ValueError("Open a transaction before changing the feed.")
+    if isinstance(db, crm_pg.Connection):
+        return
     db.execute(DDL)
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS paste_once
                   ON paste_changes(conversation_id) WHERE action='SAVED'""")
@@ -39,8 +42,8 @@ def changes_after(version=0, db_path=None):
     import sqlite3
     from database import DB_PATH
     uri = Path(db_path or DB_PATH).resolve().as_uri()+"?mode=ro"
-    with closing(sqlite3.connect(uri,uri=True)) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paste_changes'").fetchone():
+    with closing(crm_pg.connect() if crm_pg.enabled() else sqlite3.connect(uri,uri=True)) as db:
+        if not crm_pg.enabled() and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paste_changes'").fetchone():
             return []
         output=[]
         for v, action, stamp, conv, cid, raw in db.execute(

@@ -1,3 +1,4 @@
+import crm_pg
 """Live score previews and explicit snapshot writes for CloudSwift."""
 from pathlib import Path
 from typing import Literal
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/scores", tags=["Score & Risk"])
 
 def _records():
     db = Path(data.DB_PATH)
-    if not db.is_file():
+    if not crm_pg.enabled() and not db.is_file():
         raise HTTPException(503, "Shared CRM database missing.")
     try:
         return data.load_score_risk_records(db_path=db)

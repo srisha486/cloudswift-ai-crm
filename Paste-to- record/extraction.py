@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -55,7 +56,11 @@ class Extraction(Model):
     tasks: list[Task]
 
 
-class TaskDateEvidenceError(ValueError):
+class QuoteError(ValueError):
+    """A source field needs one bounded re-extraction."""
+
+
+class TaskDateEvidenceError(QuoteError):
     """The extracted due phrase is missing from the quoted task text."""
 
 
@@ -122,6 +127,23 @@ def date(phrase):
     return None
 
 
+def source_quote(source, value, field):
+    """Restore only whitespace changed by the model. Return actual source bytes as text."""
+    if value is None:
+        return None
+    if value.strip() and value in source:
+        return value
+    parts = value.split()
+    if parts:
+        pattern = r"\s+".join(re.escape(part) for part in parts)
+        match = re.search(pattern, source)
+        if match:
+            logging.getLogger("uvicorn.error").info("Restored source spacing field=%s", field)
+            return match.group(0)
+    logging.getLogger("uvicorn.error").warning("Unsupported extraction quote field=%s", field)
+    raise QuoteError("Unsupported quote. Review the conversation.")
+
+
 def verify(source, *values):
     for value in values:
         if value is not None and (not value.strip() or value not in source):
@@ -165,7 +187,8 @@ def recover(deal, section):
 
 def validate_preview(row, text):
     data = Extraction.model_validate_json(text).model_dump()
-    verify(row.text, *data["contact"].values())
+    for field, value in data["contact"].items():
+        data["contact"][field] = source_quote(row.text, value, field)
 
     deals = data["deals"]
     parts = re.split(r"(?im)(?=^[- \t]*second opportunity:)", row.text)
@@ -185,21 +208,18 @@ def validate_preview(row, text):
         ):
             deal["description"] = None
 
-        verify(
-            source,
-            deal["description"],
-            deal["deadline_phrase"],
-            deal["budget_evidence"],
-            *deal["requirements"],
-            *deal["objections"],
-            *deal["competitors"],
+        for field in ("description", "deadline_phrase", "budget_evidence"):
+            deal[field] = source_quote(source, deal[field], field)
+        for field in ("requirements", "objections", "competitors"):
+            deal[field] = [source_quote(source, item, field) for item in deal[field]]
+        deal["budget_phrase"] = source_quote(
+            deal["budget_evidence"] or "", deal["budget_phrase"], "budget_phrase"
         )
-        verify(deal["budget_evidence"] or "", deal["budget_phrase"])
 
         if not deal["budget_phrase"] and (
             deal["budget_evidence"] or deal["budget_certainty"]
         ):
-            raise ValueError("Missing budget amount. Review the deal.")
+            raise QuoteError("Missing budget amount. Review the deal.")
 
         deal.update(
             deal_number=deal_number,
@@ -218,9 +238,9 @@ def validate_preview(row, text):
     ]
 
     for task in data["tasks"]:
-        verify(row.text, task["source_text"])
+        task["source_text"] = source_quote(row.text, task["source_text"], "source_text")
         try:
-            verify(task["source_text"], task["due_phrase"])
+            task["due_phrase"] = source_quote(task["source_text"], task["due_phrase"], "due_phrase")
         except ValueError as exc:
             raise TaskDateEvidenceError(
                 "The task due_phrase must appear exactly inside its source_text."
@@ -249,7 +269,7 @@ def extract(row):
     from google import genai
     from gemini_service import generate, http_options
 
-    key = (dotenv_values(ROOT.parent / ".env").get("GOOGLE_API_KEY") or "").strip()
+    key = (__import__("os").getenv("GOOGLE_API_KEY") or "").strip()
     if not key or not row.text.strip():
         raise ValueError("Missing API key or conversation text.")
 
@@ -261,10 +281,11 @@ def extract(row):
     }
 
     with genai.Client(http_options=http_options(), api_key=key) as client:
-        def repair_date(settings):
+        def repair_quotes(settings):
+            logging.getLogger("uvicorn.error").warning("Retrying extraction once for source evidence")
             updated = dict(settings)
             updated["system_instruction"] = PROMPT + (
-                    "\nRe-read the original message. Copy each task and its date "
+                    "\nRe-read the message. Use exact source substrings for every field. Preserve punctuation, currency, spacing, phone formatting and line breaks. Copy each task and its date "
                     "as one verbatim passage. Copy due_phrase from that passage."
                 )
             return updated
@@ -272,8 +293,8 @@ def extract(row):
         return generate(
             client, shared=True, contents=contents, config=config,
             validate=lambda text: validate_preview(row, text),
-            invalid=ValidationError, date_error=TaskDateEvidenceError,
-            repair=repair_date,
+            invalid=ValidationError, date_error=QuoteError,
+            repair=repair_quotes,
         )
 
 

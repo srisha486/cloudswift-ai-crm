@@ -1,6 +1,7 @@
 """Convert the relational Paste-to-Record database into Score & Risk inputs."""
 
 from __future__ import annotations
+import crm_pg
 
 import hashlib
 import json
@@ -51,6 +52,8 @@ _DELAYED_RE = re.compile(r"\b(?:delay(?:ed)?|stall(?:ed|ing)?)\b", re.IGNORECASE
 
 
 def _connect(db_path: str | Path = DB_PATH) -> sqlite3.Connection:
+    if crm_pg.enabled():
+        return crm_pg.connect()
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -307,7 +310,7 @@ def save_score_result(
             budget_status = str(inputs["budget_status"]).upper()
             if budget_status not in {"CONFIRMED", "TENTATIVE", "UNKNOWN"}:
                 raise ValueError("Unsupported budget status.")
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE deals
                 SET stage = ?, current_budget_inr = ?, budget_status = ?
@@ -315,7 +318,7 @@ def save_score_result(
                 """,
                 (stage, int(raw_value), budget_status, deal_id),
             )
-            if conn.execute("SELECT changes()").fetchone()[0] != 1:
+            if updated.rowcount != 1:
                 raise ValueError(f"Unknown deal ID: {deal_id}")
 
         conn.execute(

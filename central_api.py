@@ -1,3 +1,4 @@
+import crm_pg
 """CloudSwift local integration entry point. Save beside the root api.py.
 Check: python central_api.py
 Run: python -m uvicorn central_api:app --host 127.0.0.1 --port 8000
@@ -57,6 +58,9 @@ FILES = ["api.py", "database.py", "paste_sync.py", "Paste-to- record/main.py",
          "Paste-to- record/extraction.py", "client_memory/router.py", "copilot/api.py"]
 
 def inspect_db(path):
+    if crm_pg.enabled():
+        crm_pg.verify()
+        return True
     if not path.is_file():
         print("Missing:", path)
         return False

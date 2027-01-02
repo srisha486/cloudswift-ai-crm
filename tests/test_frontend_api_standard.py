@@ -36,14 +36,14 @@ class CommonClientTests(unittest.TestCase):
             with patch.dict("os.environ", {"CLOUDSWIFT_API_URL": BASE}):
                 self.assertEqual(api.request_json("GET", "/scores"), {"scores": []})
             send.assert_called_once_with("GET", BASE + "/scores", params=None,
-                                         json=None, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43}, headers={"X-API-Key": "test-key"})
+                                         json=None, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t"*43})
 
     def test_post_json(self):
         with patch.object(api.requests, "request", return_value=response(data={"saved": True})) as send:
             api.request_json("POST", "/approvals/1/approve", api_url=BASE,
                              json_body={"reviewed_by": "Demo"})
             send.assert_called_once_with("POST", BASE + "/approvals/1/approve", params=None,
-                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "test-key"})
+                                         json={"reviewed_by": "Demo"}, timeout=(4, 30), allow_redirects=False, headers={"X-API-Key": "t" * 43})
 
     def test_list_response_and_params(self):
         with patch.object(api.requests, "request", return_value=response(data=[])) as send:
@@ -104,7 +104,7 @@ class CommonClientTests(unittest.TestCase):
         result = {"answer": "Demo result", "sql": "SELECT 1", "rows": [{"x": 1}]}
         with patch.object(api.requests, "request", return_value=response(data=result)) as send:
             self.assertEqual(api.ask_copilot("  Demo question  ", api_url=BASE), result)
-            send.assert_called_once_with("POST", BASE + "/copilot/ask", params=None,
+            send.assert_called_once_with("POST", BASE + "/copilot/ask", headers={"X-API-Key": "t" * 43}, params=None,
                                          json={"question": "Demo question"},
                                          timeout=(4, 300), allow_redirects=False)
 
@@ -120,7 +120,7 @@ class SyncStatusTests(unittest.TestCase):
     def read(self, data):
         with patch.object(api.requests, "request", return_value=response(data=data)) as send:
             result = api.get_sync_snapshot(BASE)
-            send.assert_called_once_with("GET", BASE + "/sync/health", params=None,
+            send.assert_called_once_with("GET", BASE + "/sync/health", headers={"X-API-Key": "t" * 43}, params=None,
                                          json=None, timeout=(2, 3), allow_redirects=False)
             return result
 

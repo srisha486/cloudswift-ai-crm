@@ -1,3 +1,4 @@
+import crm_pg
 """Local, human-reviewed draft queue. No sends. Synthetic QA import is disabled by default."""
 from contextlib import closing, contextmanager
 from datetime import date, datetime
@@ -14,7 +15,7 @@ from . import approval_service as service
 # This app uses the root CRM database. Reject a stray per-module override.
 def _check_db():
     target = Path(__file__).resolve().parents[1] / "data" / "cloudswift.db"
-    if Path(service.DB_PATH).resolve() != target.resolve() or not target.is_file():
+    if Path(service.DB_PATH).resolve() != target.resolve() or (not crm_pg.enabled() and not target.is_file()):
         raise HTTPException(503, "Check CLOUDSWIFT_DB_PATH against the central CRM database.")
 
 
@@ -74,7 +75,7 @@ LEFT JOIN conversations cv ON cv.conversation_id=(
     JOIN conversations x ON x.conversation_id=cd.conversation_id
     WHERE cd.deal_id=d.deal_id AND x.client_id=d.client_id AND x.state='LINKED'
     ORDER BY x.conversation_datetime DESC, x.conversation_id LIMIT 1)
-WHERE (? IS NULL OR d.deal_id=?) ORDER BY d.deal_id
+WHERE (CAST(? AS TEXT) IS NULL OR d.deal_id=?) ORDER BY d.deal_id
 """
 
 

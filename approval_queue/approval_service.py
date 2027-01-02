@@ -1,3 +1,4 @@
+import crm_pg
 from pathlib import Path
 import hashlib
 import json
@@ -36,6 +37,8 @@ ACTION_LABELS = {
 
 
 def get_connection():
+    if crm_pg.enabled():
+        return crm_pg.connect()
     parent = os.path.dirname(DB_PATH)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -45,6 +48,8 @@ def get_connection():
 
 
 def init_db():
+    if crm_pg.enabled():
+        return
     """Create or safely extend the Approval Queue table; never delete queue rows."""
     conn = get_connection()
     try:

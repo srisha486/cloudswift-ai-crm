@@ -1,8 +1,8 @@
 import logging
 import sqlite3
-from contextlib import closing
-from threading import Lock
-from time import monotonic
+from contextlib import closing, contextmanager
+import json
+from time import time
 from typing import Literal
 from uuid import uuid4
 
@@ -24,8 +24,9 @@ from crm_diagnostics import RequestTiming
 app.add_middleware(RequestTiming)
 logger = logging.getLogger("uvicorn.error")
 
-pending = {}
-lock = Lock()
+PREVIEW_TTL_SECONDS = 3600
+MAX_PREVIEWS = 100
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 class Paste(BaseModel):
@@ -45,10 +46,25 @@ class Decision(BaseModel):
     reviewer: str | None = Field(default=None, max_length=100)
 
 
-def cleanup():
-    for key, (expires, _, _) in list(pending.items()):
-        if expires <= monotonic():
-            del pending[key]
+@contextmanager
+def review_transaction():
+    """Use the same write lock as save_reviewed, across API processes."""
+    try:
+        with closing(get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if isinstance(db, sqlite3.Connection):
+                db.execute("""CREATE TABLE IF NOT EXISTS paste_review_previews (
+                    ingest_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL,
+                    payload TEXT NOT NULL)""")
+            now = int(time())
+            db.execute("DELETE FROM paste_review_previews WHERE expires_at <= ?", (now,))
+            yield db, now
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Review transaction failed (%s)", type(exc).__name__)
+        raise HTTPException(503, "Review unavailable. Check the receipt before retrying.",
+                            headers=NO_STORE) from None
 
 
 @app.get("/health")
@@ -99,7 +115,8 @@ def ingestion_receipt(conversation_id: str, response: Response):
 
 
 @app.post("/api/v1/ingestions")
-def ingest(body: Paste):
+def ingest(body: Paste, response: Response):
+    response.headers.update(NO_STORE)
     if not body.text.strip():
         raise HTTPException(422, "Paste a conversation first.")
 
@@ -121,10 +138,10 @@ def ingest(body: Paste):
         ) from None
     except sqlite3.Error:
         raise HTTPException(
-            503, "SQLite unavailable. Check database setup."
+            503, "Database unavailable. Check database setup."
         ) from None
     except Exception:
-        logger.exception("CRM preview failed for ingestion %s", key)
+        logger.error("CRM preview failed for ingestion %s", key)
         raise HTTPException(
             503, "Extraction unavailable. Check Gemini configuration or retry."
         ) from None
@@ -138,28 +155,44 @@ def ingest(body: Paste):
             "original_conversation_id": data["matching"]["candidate_ids"][0],
         }
 
-    with lock:
-        cleanup()
-        if len(pending) >= 100:
-            raise HTTPException(503, "Too many pending previews.")
-        pending[key] = (monotonic() + 900, row, data)
-
+    with review_transaction() as (db, now):
+        count = db.execute("SELECT COUNT(*) FROM paste_review_previews").fetchone()[0]
+        if count >= MAX_PREVIEWS:
+            raise HTTPException(503, "Too many pending previews.", headers=NO_STORE)
+        payload = json.dumps({"row": row.model_dump(mode="json"), "data": data},
+                             ensure_ascii=False, allow_nan=False)
+        db.execute("""INSERT INTO paste_review_previews(ingest_id, expires_at, payload)
+                      VALUES(?, ?, ?)""", (key, now + PREVIEW_TTL_SECONDS, payload))
     return {"ingest_id": key, "state": "REVIEW", "preview": data}
 
 
 @app.post("/api/v1/ingestions/{ingest_id}/decision")
-def decide(ingest_id: str, body: Decision):
-    with lock:
-        cleanup()
-        if ingest_id not in pending:
-            raise HTTPException(404, "Preview expired or already handled.")
+def decide(ingest_id: str, body: Decision, response: Response):
+    response.headers.update(NO_STORE)
+    with review_transaction() as (db, _):
+        # A previous request may have committed before its HTTP response arrived.
+        saved = db.execute("""SELECT 1 FROM conversations
+                            WHERE conversation_id=? AND state='LINKED'""",
+                           (ingest_id,)).fetchone()
+        if saved:
+            return {"state": "SAVED", "conversation_id": ingest_id,
+                    "message": "Saved previously. No further changes made."}
 
-        _, row, data = pending[ingest_id]
+        record = db.execute("SELECT payload FROM paste_review_previews WHERE ingest_id=?",
+                            (ingest_id,)).fetchone()
+        if record is None:
+            # Commit the expiry cleanup before reporting a missing preview.
+            return _missing_preview(response)
 
+        db.execute("DELETE FROM paste_review_previews WHERE ingest_id=?", (ingest_id,))
         if not body.confirm:
-            del pending[ingest_id]
             return {"state": "CANCELLED"}
 
+        payload = json.loads(record[0])
+        row = Conversation.model_validate(payload["row"])
+        if row.conversation_id != ingest_id:
+            raise RuntimeError("Review identifier mismatch")
+        data = payload["data"]
         matching = data["matching"]
         decision = None
 
@@ -176,22 +209,18 @@ def decide(ingest_id: str, body: Decision):
 
         try:
             message = save_reviewed(
-                row, data, decision, deal_id=body.deal_id, deal_reviewer=body.reviewer
+                row, data, decision, deal_id=body.deal_id, deal_reviewer=body.reviewer,
+                transaction=db,
             )
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
-        except sqlite3.Error:
-            raise HTTPException(
-                503, "SQLite save failed. Check the database."
-            ) from None
-
-        del pending[ingest_id]
 
         if not message.startswith("Saved "):
-            raise HTTPException(409, message)
+            raise HTTPException(409, message, headers=NO_STORE)
+        return {"state": "SAVED", "conversation_id": ingest_id, "message": message}
 
-        return {
-            "state": "SAVED",
-            "conversation_id": ingest_id,
-            "message": message,
-        }
+
+def _missing_preview(response):
+    # Preserve the existing Streamlit receipt verification and recovery flow.
+    response.status_code = 404
+    return {"detail": "Preview expired, cancelled or missing. Check the receipt and extract again."}

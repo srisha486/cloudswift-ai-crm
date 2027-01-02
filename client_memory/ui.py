@@ -515,7 +515,7 @@ def resolve_client_role(client: dict, msgs: list[dict]) -> str:
 
 def _overview(api_url):
     data = request_json("GET", "/memory/overview", api_url=api_url, timeout=(4, 15))
-    if (not isinstance(data, dict) or data.get("source") != "sqlite"
+    if (not isinstance(data, dict) or data.get("source") not in ("sqlite","postgres")
             or not isinstance(data.get("clients"), list)
             or any(type(data.get(k)) is not int or data[k] < 0
                    for k in ("conversation_count", "indexed_chunks"))):
@@ -718,7 +718,7 @@ with st.container():
 
 def _client_history():
     payload = request_json("GET", "/memory/" + quote(selected_cid, safe="") + "/conversations", api_url=API)
-    if (not isinstance(payload, dict) or payload.get("source") != "sqlite"
+    if (not isinstance(payload, dict) or payload.get("source") not in ("sqlite","postgres")
             or payload.get("client_id") != selected_cid or not isinstance(payload.get("client"), dict)
             or payload["client"].get("client_id") != selected_cid
             or not isinstance(payload.get("conversations"), list)
@@ -835,7 +835,7 @@ if st.button("Ask Client Memory", type="primary"):
                     json_body={"client_id": selected_cid, "question": question.strip()},
                     timeout=(4, 300),
                 )
-                if (not isinstance(res, dict) or res.get("data_source") != "sqlite"
+                if (not isinstance(res, dict) or res.get("data_source") not in ("sqlite","postgres")
                         or res.get("client_id") != selected_cid or not isinstance(res.get("answer"), str)
                         or not isinstance(res.get("citations"), list)):
                     raise ApiError("Invalid client memory answer.")

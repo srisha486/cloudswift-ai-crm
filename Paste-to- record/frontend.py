@@ -61,6 +61,11 @@ def style_workspace(dark, reviewing):
         "--accent:#5b39c6;--tint:#f0ebff;--teal:#086a60;--sea:#def7ef;"
         "--warn:#93440d;--shadow:#2723550b;"
     )
+    colors += (
+        "--page:#141126;--surface:#211d38;--field:#19162f;--line:#423959;--ink:#fff6ff;--muted:#c0b9d6;--accent:#c6afff;--primary:#8555de;--tint:#3b2d61;--pink:#ffafd5;--sky:linear-gradient(116deg,#30254e 20%,#52317a 63%,#773f75);--rose:#482845;--gold:#ffd987;--honey:#483123;--edge:#61537e;"
+        if dark else
+        "--page:#f8f5ff;--surface:#fffefe;--field:#fbf9ff;--line:#e4dcf1;--ink:#2e2148;--muted:#635878;--accent:#6940b1;--tint:#eee6ff;--pink:#ac2968;--sky:linear-gradient(115deg,#e8deff 20%,#ffdaef 66%,#ffe3be);--rose:#ffe5f0;--gold:#884412;--honey:#fff0d7;--edge:#c6b7dd;"
+    )
     css = Path(__file__).with_name("paste_workspace.css").read_text(encoding="utf-8")
     css = css.replace("PALETTE",colors).replace("MODE","dark" if dark else "light")
     st.html("<style>" + css.replace("MAXWIDTH", "1340px" if reviewing else "960px") + "</style>")
@@ -86,22 +91,38 @@ def heading(step, online):
         steps.append(f'<span class="{status}"><b>{marker}</b>{label}</span>')
     draw(f"""
     <div class="pt-top">
-      <div class="pt-kicker">CloudSwift &nbsp; / &nbsp; Sales workspace</div>
-      <h1 class="pt-title">Paste-to-<span>Record</span></h1>
-      <div class="pt-subtitle">Turn a conversation into a deal and follow-up tasks.</div>
-      <svg viewBox="0 0 234 128" fill="none">
-        <defs><linearGradient id="wing" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#baabff"/><stop offset="1" stop-color="#7953f5"/></linearGradient></defs>
-        <path d="M5 88C48 64 76 127 108 104S69 68 80 97Q93 123 149 63" stroke="#9783ec" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 6"/>
-        <g transform="rotate(-9 157 63)">
-        <path d="M108 46L207 19 166 108 151 70 135 92 137 61Z" fill="#5836cc"/>
-        <path d="M108 46L207 19 137 61Z" fill="#c5baff"/>
-        <path d="M137 61L207 19 147 69 135 92Z" fill="#8262ee"/>
-        <path d="M147 69L207 19 166 108Z" fill="url(#wing)"/>
-        <path d="M110 46L207 19 148 69" stroke="#e6dfff" stroke-width="1.6" stroke-linejoin="round"/></g>
-        <path d="M81 12Q82 27 98 29Q82 31 81 46Q79 31 64 29Q79 27 81 12" fill="#38bdac"/>
-        <path d="M206 70Q207 81 218 82Q207 83 206 94Q205 83 194 82Q205 81 206 70" fill="#f5b34e"/>
-        <circle cx="56" cy="54" r="4" fill="#aa91ff"/><circle cx="121" cy="14" r="3" fill="#f6ab5a"/>
-      </svg>
+      <div class="pt-sky">
+      <div class="pt-kicker">✦ &nbsp; CloudSwift</div>
+      <h1 class="pt-title" aria-label="Paste-to-Record">Paste <em>to</em> <span>Record</span></h1>
+      <div class="pt-subtitle">Turn chats into deals and follow-up tasks.</div>
+      <svg viewBox="0 0 340 195" fill="none">
+<defs>
+<linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a481f9"/><stop offset="1" stop-color="#6642c0"/></linearGradient>
+<linearGradient id="sheet" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f8f4ff"/></linearGradient>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(18 37)">
+<path d="M14 0H91Q105 0 105 14V40Q105 54 91 54H35L17 66V54H14Q0 54 0 40V14Q0 0 14 0Z" fill="url(#violet)" stroke="#d6c5ff" stroke-width="1.5"/>
+<path d="M18 19H85M18 32H62" stroke="white" stroke-width="5"/>
+<path d="M52 65H105Q118 65 118 78V90Q118 103 105 103H103V114L87 103H52Q39 103 39 90V78Q39 65 52 65Z" fill="url(#sheet)" stroke="#e3d6fc" stroke-width="1.5"/>
+<g fill="#9367d9"><circle cx="65" cy="84" r="4"/><circle cx="79" cy="84" r="4"/><circle cx="93" cy="84" r="4"/></g>
+</g>
+<path d="M138 64H145Q156 64 156 75V84Q156 95 167 95H182M174 87L182 95 174 103" stroke="#a180e4" stroke-width="4"/>
+<rect x="195" y="28" width="116" height="141" rx="16" fill="url(#sheet)" stroke="#e1d1fc" stroke-width="2"/>
+<circle cx="224" cy="58" r="17" fill="#e1d6ff"/>
+<circle cx="224" cy="54" r="5" fill="#7551c4"/>
+<path d="M215 67a9 7 0 0 1 18 0" fill="#7551c4"/>
+<path d="M251 53H293" stroke="#624594" stroke-width="6"/>
+<path d="M251 65H278" stroke="#c1aedf" stroke-width="5"/>
+<path d="M210 84H296" stroke="#e2d7ed" stroke-width="2"/>
+<rect x="210" y="96" width="12" height="12" rx="4" fill="#ad92f9"/>
+<rect x="210" y="117" width="12" height="12" rx="4" fill="#fb9ac1"/>
+<rect x="210" y="138" width="12" height="12" rx="4" fill="#ffc275"/>
+<path d="M233 102H289M233 123H272M233 144H259" stroke="#c8b9e7" stroke-width="6"/>
+<circle cx="300" cy="151" r="23" fill="#8ae6ce" stroke="white" stroke-width="4"/>
+<path d="M290 151L297 158 310 144" stroke="#196954" stroke-width="4.5"/>
+</g></svg>
+</div>
       <div class="pt-track">{'<i></i>'.join(steps)}
       <span class="pt-status {'' if online else 'off'}">{'API online' if online else 'API offline'}</span></div>
     </div>""")
@@ -353,7 +374,7 @@ with st.container(key="csp"):
         first, second = st.columns(2)
         day = first.date_input("Date",key="day",disabled=locked,format="DD/MM/YYYY")
         clock = second.time_input("Time (IST)",key="clock",disabled=locked,step=60)
-        message = st.text_area("Conversation text",key="message",height=370 if locked else 220,disabled=locked,
+        message = st.text_area("Conversation text",key="message",height=310 if locked else 164,disabled=locked,
                                placeholder="Paste a WhatsApp chat, email or call note here…")
         if not locked:
             error = input_error(channel, day, clock, message)
@@ -361,8 +382,8 @@ with st.container(key="csp"):
                 st.warning(error)
             st.caption(f"{len(message):,} / 30,000 characters · Use synthetic data only")
             sample_col, clear_col = st.columns(2)
-            sample_col.button("Try a sample",on_click=sample,disabled=bool(message),width="stretch")
-            clear_col.button("New conversation" if "receipt_id" in state else "Clear text",on_click=clear_form,disabled=not message,width="stretch")
+            sample_col.button("Try a sample",icon=":material/experiment:",on_click=sample,disabled=bool(message),width="stretch")
+            clear_col.button("New conversation" if "receipt_id" in state else "Clear text",icon=":material/restart_alt:",on_click=clear_form,disabled=not message,width="stretch")
             if st.button("Extract details",icon=":material/auto_awesome:",type="primary",width="stretch",
                          disabled=bool(error) or not online):
                 with st.spinner("Extracting details…"):
@@ -373,7 +394,7 @@ with st.container(key="csp"):
                     state.pop("receipt_id", None)
                     state.pending = result
                     st.rerun()
-        draw('<div class="pt-note">You’ll review the details before anything is saved.</div>')
+        draw('<div class="pt-note">You’re in control. Review before saving.</div>')
 
     if not pending:
         st.stop()

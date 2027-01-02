@@ -1,3 +1,4 @@
+import crm_pg
 import hashlib
 import json
 import re
@@ -170,6 +171,8 @@ COMMIT;
 
 # 3. Database connection
 def get_connection(db_path=DB_PATH):
+    if crm_pg.enabled():
+        return crm_pg.connect()
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
