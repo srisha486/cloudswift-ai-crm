@@ -1,0 +1,56 @@
+**
+!Paste-to- record/api.py
+!Paste-to- record/app.py
+!Paste-to- record/database.py
+!Paste-to- record/extraction.py
+!Paste-to- record/frontend.py
+!Paste-to- record/main.py
+!Paste-to- record/paste_workspace.css
+!Paste-to- record/src/__init__.py
+!api.py
+!app.py
+!approval_queue/__init__.py
+!approval_queue/approval_service.py
+!approval_queue/database.py
+!approval_queue/router.py
+!approval_queue/ui.py
+!central_api.py
+!client_memory/__init__.py
+!client_memory/api.py
+!client_memory/memory_service.py
+!client_memory/memory_store.py
+!client_memory/router.py
+!client_memory/ui.py
+!cloudswift_api.py
+!cloudswift_fallback.py
+!copilot/api.py
+!copilot/db_loader.py
+!copilot/deal_reports.py
+!copilot/pipeline_copilot.py
+!copilot/secure_query.py
+!copilot/sql_guard.py
+!copilot/ui.py
+!crm_auth.py
+!crm_capacity.py
+!crm_diagnostics.py
+!crm_frontend.py
+!crm_pg.py
+!data_bridge.py
+!database.py
+!database_schema.sql
+!frontend.py
+!gemini_service.py
+!live_sync.py
+!paste_review.py
+!paste_sync.py
+!requirements.txt
+!review_deal_status.py
+!security_limits.py
+!src/__init__.py
+!src/router.py
+!src/score_and_risk.py
+!src/score_risk_data.py
+!src/score_risk_ui.py
+!theme_styles.py
+!deploy/docker/run.sh
+!deploy/docker/Caddyfile
