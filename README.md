@@ -1,181 +1,77 @@
-# CloudSwift AI-CRM — integrated demo entry point
+# CloudSwift AI-CRM
 
-**Start here** — [Windows setup, two-session checks and team handover](TEAM_HANDOVER.md).
+CloudSwift turns a customer conversation into a reviewed sales record. Sales teams can trace a budget back to the original message, see why a deal received its score and review a proposed reply before anyone sends it.
 
-For the current five-module workspace, initialize the shared database using the
-existing repository setup, then start **central_api:app** and **app.py**, not
-the legacy one-module examples below. On Windows, use `start.bat` after setting
-up the virtual environment and database. See [SECURITY.md](SECURITY.md) for
-local regression commands, secure hosting constraints and demo limitations.
-Synthetic data only. Do not commit keys or databases.
+[Open the demo app](https://cloudswift-ai-crm.onrender.com/) · [Watch the 10-minute walkthrough](docs/demo/CloudSwift_Executive_Demo.mp4) · [Read the transcript](docs/demo/CloudSwift_Executive_Narration.txt) · [Workflow checks](docs/WORKFLOW.md)
 
-The original Paste-to-Record module notes follow for historical context.
+> **Use synthetic data only.** The demo workspace has no individual sign-in. Saving a review changes shared data. The hosted service may take a moment to wake up.
 
-CloudSwift AI CRM – Paste-to-Record
-Overview
-Paste-to-Record is a CRM module that converts unstructured client conversations into structured business records using AI. Instead of manually entering client details, deals and follow-up tasks, users can paste an email, WhatsApp conversation or call note, review the extracted information and save it to the CRM.
+[![CloudSwift workspace with all five modules](docs/workspace.jpg)](docs/demo/CloudSwift_Executive_Demo.mp4)
 
-The module focuses on accurate recording, duplicate prevention and human approval before business records are saved.
-Key Features
-- AI-powered extraction: Identifies client details, company names, deals, budgets, deadlines and follow-up tasks from conversations.
-- Source evidence: Retains supporting conversation text for extracted information. Unknown values are not invented.
-- Client and deal matching: Checks existing records and supports review of ambiguous matches.
-- Duplicate detection: Uses SHA-256 fingerprints to prevent repeated conversations from creating duplicate records.
-- Human review: Allows users to review extracted information and confirm or cancel the proposed changes.
-- Database recording: Stores approved business records in SQLite and preserves source conversation information for traceability.
-How It Works
+## Follow one customer through five modules
+
+Rohan Iyer of BluePeak Technologies needs CRM software for 50 employees. He has an approved budget of ₹6,50,000. Our team promises a proposal by 5 January. That date is our deadline for the proposal. The customer has yet to confirm a purchase date.
+
+| Video | Module | What the team sees | What the backend does |
+|---|---|---|---|
+| 00:44 | Paste-to-Record | Review the client, deal, supporting text and follow-up before saving. | Validates Gemini extraction, checks for repeats and links the reviewed conversation to CRM records. |
+| 03:49 | Score & Risk | Inspect a score of 65, its contributing factors and risk flags. | Adds 15 points for a confirmed budget to a baseline of 50 in this example. Checks the saved revision before accepting an edit. |
+| 05:43 | Cited Client Memory | Ask “What is Rohan Iyer’s approved budget?” and open the dated WhatsApp citation. | Searches indexed passages for the selected client and retains the source reference. |
+| 07:18 | Approval Queue | Review the rejected draft and the reason it missed the proposal commitment. | Checks the version and pending state, then records the decision and audit entry together. Approval and delivery are separate. |
+| 08:37 | Pipeline Copilot | Compare both BluePeak opportunities by title, stage and budget. | Validates reporting queries and runs them against a restricted read-only snapshot. |
+
+### Duplicate handling
+
+- **02:54 · Exact replay.** The same channel, timestamp and conversation text identify a repeated submission. The backend returns the existing reference.
+- **03:07 · Automatic match.** A new conversation can link to an existing client when a current personal email or phone identifies one person and the other details agree. Deal matching is a separate decision.
+- **03:21 · Manual verification.** When the example includes only a name and company, the reviewer checks the suggested profile under **Verify client**. Leave the review unsaved if the identity is uncertain.
+
+## Architecture of the recorded PostgreSQL demo
+
+The Streamlit workspace calls an internal FastAPI service. PostgreSQL stores the shared records. A worker uses change events and separate checkpoints to refresh deal information and the ChromaDB index. A reviewer can compare the checkpoints with the latest event to check whether both have caught up.
+
 ```mermaid
-flowchart TD
-    A[Paste client conversation] --> B[FastAPI backend]
-    B --> C{Duplicate check}
-    C -->|Duplicate| D[Skip duplicate]
-    C -->|New| E[Gemini AI extraction]
-    E --> F[Validate and match existing records]
-    F --> G[Review extracted information]
-    G -->|Confirm| H[Save business records to SQLite]
-    G -->|Cancel| I[Discard proposed business changes]
-```
-Technology Stack
-Technology	Purpose
-Python	Core processing and business logic
-Google Gemini	Extracts structured information from conversations
-Pydantic	Validates structured data and API requests
-FastAPI	Connects the user interface to backend logic
-Streamlit	User interface for pasting and reviewing conversations
-SQLite	Persistent storage for CRM records
-SHA-256	Conversation fingerprinting for duplicate detection
-User Interface
-The following is an illustrative layout of the two-stage interface, not a screenshot of the application.
-
-1. Paste conversation
-+------------------------------------------------------+
-| CloudSwift CRM  /  Paste-to-Record                    |
-|                                                      |
-| Channel: [ Email / WhatsApp / Call Notes ]            |
-| Conversation date and time: [ Select date/time ]      |
-|                                                      |
-| Paste client conversation                            |
-| +--------------------------------------------------+ |
-| | Paste email, message or call notes here...        | |
-| +--------------------------------------------------+ |
-|                                                      |
-|                    [ Extract Information ]           |
-+------------------------------------------------------+
-2. Review and record
-+------------------------------------------------------+
-| Review Extracted Information                         |
-|                                                      |
-| Client: Kavya Menon                                  |
-| Company: Nexora Solutions                            |
-| Deal: CRM system                                     |
-| Budget: INR 12,00,000                                 |
-| Deadline: 20 March 2027                              |
-|                                                      |
-| Follow-up: Prepare proposal                          |
-| Due date: 28 December 2026                            |
-|                                                      |
-| Review source evidence and any matching conflicts.   |
-|                                                      |
-|       [ Cancel ]             [ Confirm & Save ]      |
-+------------------------------------------------------+
-Project Structure
-File	Responsibility
-api.py	FastAPI endpoints and review decisions
-main.py	Extraction preview and approved-record saving workflow
-extraction.py	AI extraction and structured conversation models
-database.py	SQLite connection and database initialization
-frontend.py	Streamlit user interface
-requirements.txt	Python dependencies
-data/	Local database storage
-.env	Local API key configuration (not committed)
-Setup and Run
-1. Install dependencies
-Open PowerShell in the project directory.
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-2. Configure the Gemini API key
-Create a .env file in the project root:
-GOOGLE_API_KEY=your_api_key_here
-Create the separate local service credential once with python crm_auth.py --init-local
-before starting both services. See SECURITY.md for hosting and checks.
-Keep the API key private. Do not commit .env or .venv/ to GitHub.
-3. Initialize the database and start the backend
-python database.py
-python -m uvicorn central_api:app --host 127.0.0.1 --port 8000
-API documentation requires the internal service key.
-4. Start the user interface
-Open a second PowerShell terminal in the same project directory:
-.\.venv\Scripts\Activate.ps1
-python -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
-Open http://localhost:8501 in your browser.
-API Endpoints
-Method	Endpoint	Purpose
-GET	/health	Check backend availability
-POST	/api/v1/ingestions	Submit a conversation and obtain a review preview
-POST	/api/v1/ingestions/{ingest_id}/decision	Confirm or cancel the proposed record changes
-Example Result
-The end-to-end workflow was verified using a conversation involving Kavya Menon from Nexora Solutions. The approved records included a CRM system deal with a budget of INR 12,00,000, a deadline of 20 March 2027 and a proposal follow-up due on 28 December 2026.
-Current Status
-The core Paste-to-Record workflow is operational, including AI extraction, review, duplicate handling and SQLite recording. The Streamlit-to-FastAPI-to-database flow has been verified. Full regression coverage and production CRM integration are not claimed as complete.
-Module Purpose
-Paste-to-Record reduces manual CRM data entry while keeping users in control of what is recorded. It is designed as a recording module within CloudSwift AI CRM, rather than a complete CRM application.
-
-## Paste-to-Record integration
-
-Use one backend on the host that owns `data/cloudswift.db`. A schema ZIP creates the same
-tables on another machine, but separate database copies do not share writes. Keep credentials
-and database files out of Git. Use synthetic records for integration tests.
-
-### What happens after approval
-
-The save transaction now appends one row to `paste_changes` with a version, UTC time,
-conversation ID, client ID, linked deal IDs and task IDs. The table and its unique save index
-are created on first use. Existing records are preserved and do not get historical events.
-A cancelled preview, duplicate replay or failed transaction should produce no save event.
-
-### How other modules can read updates
-
-Each trusted backend consumer on the same host can import the helper below. It returns up to
-100 committed changes in ascending order. It does not start scoring, generate drafts, send
-messages or update another computer by itself.
-
-```python
-from paste_sync import changes_after
-events = changes_after(0)  # Replace 0 with this consumer's last successful version.
-for event in events:
-    print(event["version"], event["action"], event["conversation_id"])
+flowchart LR
+  UI[Streamlit] --> API[FastAPI]
+  API --> G[Gemini]
+  API --> DB[(Supabase PostgreSQL)]
+  DB --> W[Sync worker]
+  W --> D[Deal scores]
+  W --> M[(ChromaDB)]
+  M --> C[Cited answers]
+  DB --> S[Read-only reporting snapshot]
+  S --> P[Pipeline Copilot]
 ```
 
-On first connection, load existing records too. On each page open or background poll,
-read changes after your own saved version until caught up. For SAVED events read the current
-rows by client_id, conversation_id, deal_ids and task_ids. A list can be empty. For
-refresh_required reload affected data from SQLite. Store the version only after successful
-processing. Use stable IDs to prevent duplicate work on retry. Keep human approval mandatory.
+## Try the workflow
 
-### Local checks
+Open **Paste-to-Record**, select WhatsApp, set the conversation date to 31 December 2026 and paste this fictional exchange. Select **Extract details** and compare the preview with the text. Cancel the review to avoid adding a record.
 
-Run from the project root in the activated virtual environment.
-
-```powershell
-python test_paste_sync.py
-python check_module1.py
-python test_deal_review.py
+```text
+Customer: I'm Rohan Iyer from BluePeak Technologies. My email is rohan.iyer@example.com.
+We need CRM software for 50 employees with WhatsApp integration and automated reminders.
+Our approved budget is ₹650000. We will decide after reviewing the proposal.
+CloudSwift: We will send the proposal by 5 January 2027.
 ```
 
-The duplicate suite checks 25 matching decisions, four review decisions and five corrective
-operations using synthetic fixtures. AI is simulated. Corrections are local Python functions
-in paste_review.py, not public routes or UI controls. Use them only after human verification
-and a database backup. A current revision, explicit confirmation, reason and reviewer are
-required. Review how extra tables reference clients and deals before applying any corrections
-on an integrated database. Conflicting foreign keys can prevent a correction.
+For a manual verification example, remove the email sentence and extract again. The suggested matches depend on the clients currently stored. An approved budget alone does not establish payment.
 
-### Team acceptance test — pending until demonstrated
+## Repository guide
 
-Use the combined app on one host. Record the initial total budget. Save one new synthetic
-chat with a confirmed INR 12 lakh deal and one salesperson commitment. Check the client,
-deal and task IDs and the SAVED version. Without running manual sync scripts, verify a
-score with reasons, a cited answer restricted to that client, one unsent draft for approval
-and a budget increase of INR 12 lakh. Replay the identical channel, time and text. Verify
-no new event, client, task, draft or budget increase. Record team results before claiming
-end-to-end completion.
+The recording shows the PostgreSQL demo build. The source on this branch retains the team's existing layout and configuration. Check the [previous setup instructions](docs/previous-README.md) for the original local workflow. Interpret its relative paths from the repository root.
+
+| Area | Source |
+|---|---|
+| Workspace and API | [Streamlit](app.py) and [FastAPI](central_api.py) |
+| Paste and review | [Paste-to-Record](Paste-to-%20record/) |
+| Deal scoring | [Score and Risk](src/) |
+| Retrieval | [Client Memory](client_memory/) |
+| Review and audit | [Approval Queue](approval_queue/) |
+| Reports | [Pipeline Copilot](copilot/) |
+| Verification | [Tests](tests/) and [workflow checklist](docs/WORKFLOW.md) |
+
+**Project team** · Kirthana · Srisha · Maria · Katerina · Sanju
+
+[Demo files](docs/demo/) · [GitHub repository](https://github.com/srisha486/cloudswift-ai-crm)
+
+If GitHub shows a file page for the video, use its download button to play the MP4 locally.
