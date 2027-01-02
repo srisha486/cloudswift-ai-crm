@@ -77,3 +77,5 @@ The recording shows the PostgreSQL demo build. The source on this branch retains
 If GitHub shows a file page for the video, use its download button to play the MP4 locally.
 
 [Repository map and team guides](docs/REPOSITORY.md)
+
+[Docker build and PostgreSQL prerequisites](deploy/README.md)
