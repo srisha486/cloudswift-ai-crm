@@ -1,0 +1,108 @@
+
+CLOUDSWIFT AI CRM
+
+00:00   Welcome to CloudSwift AI CRM, a project by Kirthana, Srisha, Maria, Katerina and Sanju. We’ll follow one customer conversation through five connected sales decisions.
+
+00:13   Imagine you’re taking over an account this morning. The customer expects a reply. Before you call, you need the original request, the agreed budget, and the promise your colleague made. Where do you begin? And how do you know which details to trust?
+
+00:29   Here’s our shared workspace. We’ll meet Rohan Iyer from BluePeak Technologies, trace his enquiry through each module, and see why a reviewer stopped a perfectly polite reply from going out. Everything starts with the conversation itself.
+
+
+PASTE-TO-RECORD
+
+00:44   We start with Paste to Record. A conversation often contains details that belong in different parts of the CRM. The customer describes a need, gives us a budget, and asks for a proposal. Our reply creates a task.
+
+01:01   First, choose the source. We’re using WhatsApp. We can also bring in an email or notes from a call. The date and time identify the exchange and help the next person find the right evidence.
+
+01:16   Here’s the message. Rohan wants software for fifty employees. He needs lead management, WhatsApp integration, automated reminders and sales analytics. He’s ready to proceed after reviewing a proposal. He hasn’t committed to a purchase yet. That last condition is important.
+
+01:32   The approved budget is six lakh fifty thousand rupees. Our salesperson promises a detailed proposal by January fifth. We include both speakers so the system can distinguish what the customer wants from what our team owes him.
+
+01:48   Select Extract details. Gemini proposes structured fields. The backend validates the result before presenting it for human review. We can compare the conversation on the left with the extracted details on the right.
+
+02:03   Start with the contact. The name, company and email all come from the message. There’s no phone number, so that field stays empty. Guessing even one missing contact detail could attach the conversation to the wrong person.
+
+02:20   Now check the opportunity. The budget is marked confirmed, and we can read the sentence that supports it. Notice that the purchase deadline is still blank. January fifth belongs to our proposal, not to the customer’s buying decision.
+
+02:37   Here’s the follow-up. The salesperson owns the task and the date is attached to the right deal. Just below it, CloudSwift has matched an existing client. Let’s look at how the backend avoids creating duplicates.
+
+
+DUPLICATE DETECTION
+
+02:54   First, is this the same conversation? The backend builds a fingerprint from the channel, timestamp and text. An exact replay returns the saved conversation reference and skips a second record. No duplicate task is needed.
+
+
+AUTOMATIC LINKING
+
+03:07   A new message is different. If a current personal email or phone identifies one client and the other details agree, CloudSwift can link the client automatically. The deal still needs a separate check. Here, Rohan’s email supports that match.
+
+
+MANUAL VERIFICATION
+
+03:21   Now remove the email. A familiar name alone needs manual review. Verify client lets the representative check the suggested identity before deciding whether to link it.
+
+03:33   We’ll leave the saved record untouched. In connection details, the deals and memory checkpoints both match the latest event. That tells us both workers have processed the same set of changes. We can move on.
+
+
+SCORE & RISK
+
+03:49   Open Score and Risk. A manager can see the whole pipeline before inspecting any particular account. In this snapshot, twenty deals show low risk, five show medium risk, and none are flagged high. Let’s see where Rohan fits.
+
+04:05   The quick filter narrows the list by product. Several companies want similar software, so we check the company and value as well. The one we want is BluePeak Technologies.
+
+04:18   Here it is. Six lakh fifty thousand rupees, still in Discovery. The deal scores sixty five out of a hundred. Warm describes the lead’s priority. Low risk tells us that relatively few warning signs have been recorded.
+
+04:38   Below the score, the outlook gives a separate estimate of seventy seven percent. That’s a planning aid based on rules. There’s no recorded win for this opportunity, and we shouldn’t treat the estimate as a guarantee.
+
+04:53   The explanation shows how the backend reached sixty five. Start at fifty points. Add fifteen because the budget is confirmed. There are no negative scoring factors here. A manager can check that reasoning against the actual conversation. Every point has a reason.
+
+05:11   The suggested next step is to confirm the requirements, decision maker and expected closing date. When new evidence arrives, we can change the stage, budget or risk flags and recalculate. We’ll leave the deal in Discovery today.
+
+05:31   Behind that button, the server checks the deal revision before saving. If someone else edited it first, the representative must refresh. That protects the newer information from being overwritten by an older screen.
+
+
+CITED CLIENT MEMORY
+
+05:43   Let’s hand this account to another colleague. In Cited Client Memory, the team can explore the client list, linked conversations and indexed passages. We’ll verify one fact before we prepare a quote. We need the amount Rohan actually approved.
+
+05:59   I’ll search for Rohan Iyer. The first name alone could bring back several people. The company and client identifier help us select the right profile. Now we can look at the conversations that belong to this customer, even when another account has a similar name.
+
+06:17   Expand the saved exchange. It’s a WhatsApp conversation from December thirty first. Rohan’s requirements are right there, along with our promise to send the proposal. We could read everything, or ask a more focused question about a particular detail.
+
+06:33   What is Rohan Iyer’s approved budget? Select Ask Client Memory. The answer gives us six lakh fifty thousand rupees and identifies the channel and date. Let’s check the source.
+
+06:45   Underneath, the citation opens the exact conversation. We can verify that Rohan approved a budget. There’s no evidence that he paid. That distinction changes what we should say in the next message and what a manager can responsibly report. We can always trace the figure back to the original words.
+
+07:08   The backend indexes overlapping passages in Chroma DB. It limits retrieval to the selected client’s identifier, then carries the source details into the answer for verification.
+
+
+APPROVAL QUEUE
+
+07:18   Now open the Approval Queue. We have ten pending drafts, four approved and one rejected. Deadline alerts help reviewers prioritise time sensitive work. The filters narrow the queue by channel, status, risk or recipient.
+
+07:33   Let’s find Rohan’s draft. Check the name, WhatsApp channel, score and January fifth deadline. We’re looking at the message prepared for that opportunity. Pending drafts can be approved, edited or rejected. Sending is a separate action.
+
+07:51   This draft was rejected. It asks when Rohan would like to discuss next steps. It sounds polite, but it overlooks the work he’s already done. He gave us specific requirements and we promised him a proposal. A generic question loses that context.
+
+08:07   The reviewer asked for a clearer next step. A stronger reply would be, Rohan, we’ll include WhatsApp integration and automated reminders for fifty employees in the proposal we send by January fifth. The review history preserves that feedback.
+
+08:27   The backend checks the draft version and pending status. It records the decision and audit entry together, keeping the reviewer’s explanation tied to the change.
+
+
+PIPELINE COPILOT
+
+08:37   Finally, Pipeline Copilot lets a manager ask a business question in everyday language. Start with the total current budget by stage. We can inspect the underlying rows to verify the result. Look for the Discovery row.
+
+08:51   Discovery shows four crore, sixty five lakh, fifty thousand rupees. That represents potential business. It isn’t collected revenue. Now let’s ask for the titles, stages and budgets for BluePeak Technologies.
+
+09:06   The chart shows two opportunities. Invoice tracking is fourteen lakh rupees. The software enquiry we followed is six lakh fifty thousand. Both are in Discovery. A company name alone would have left us with two possible budgets. The product title resolves the ambiguity.
+
+09:27   Copilot validates the query and runs it against a restricted, read-only snapshot. Asking a reporting question can’t edit the sales records.
+
+
+CLOSING
+
+09:36   Back in the workspace, we’ve captured a commitment, prioritised the deal, verified the budget, caught a weak reply and checked the wider pipeline. A colleague can now pick up the account and deliver the proposal with confidence.
+
+09:53   Thank you for your time. The CloudSwift team would be happy to take your questions.
+
